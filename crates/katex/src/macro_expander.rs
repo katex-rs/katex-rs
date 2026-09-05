@@ -276,8 +276,9 @@ impl<'a> MacroExpander<'a> {
     fn get_expansion(&mut self, name: &str) -> Option<MacroExpansion> {
         // If single character has a catcode other than 13 (active), don't
         // expand it
-        if name.chars().count() == 1
+        if name.len() <= 4
             && let Some(ch) = name.chars().next()
+            && ch.len_utf8() == name.len()
             && let Some(catcode) = self.lexer.get_catcode(ch)
             && catcode != 13
         {
@@ -330,6 +331,17 @@ impl<'a> MacroExpander<'a> {
             unexpandable: None,
         }
     }
+
+    /// Borrow lookahead when the caller only needs to inspect the next token.
+    pub(crate) fn future_ref(&mut self) -> Result<&Token, ParseError> {
+        if self.stack.is_empty() {
+            let token = self.lexer.lex()?;
+            self.stack.push(token);
+        }
+        self.stack
+            .last()
+            .ok_or_else(|| ParseError::new(ParseErrorKind::EmptyMacroExpanderStack))
+    }
 }
 
 impl<'a> MacroContextInterface<'a> for MacroExpander<'a> {
@@ -350,14 +362,7 @@ impl<'a> MacroContextInterface<'a> for MacroExpander<'a> {
     }
 
     fn future_mut(&mut self) -> Result<Token, ParseError> {
-        if self.stack.is_empty() {
-            let tok = self.lexer.lex()?;
-            self.push_token(tok);
-        }
-        self.stack
-            .last()
-            .cloned()
-            .ok_or_else(|| ParseError::new(ParseErrorKind::EmptyMacroExpanderStack))
+        self.future_ref().cloned()
     }
 
     fn pop_token(&mut self) -> Result<Token, ParseError> {
@@ -370,7 +375,7 @@ impl<'a> MacroContextInterface<'a> for MacroExpander<'a> {
 
     fn consume_spaces(&mut self) -> Result<(), ParseError> {
         loop {
-            let token = self.future_mut()?;
+            let token = self.future_ref()?;
             if token.text == " " {
                 self.stack.pop();
             } else {
@@ -440,7 +445,6 @@ impl<'a> MacroContextInterface<'a> for MacroExpander<'a> {
         let mut match_idx: usize = 0;
         loop {
             tok = self.pop_token()?;
-            tokens.push(tok.clone());
             if tok.text == "{" {
                 depth += 1;
             } else if tok.text == "}" {
@@ -473,7 +477,9 @@ impl<'a> MacroContextInterface<'a> for MacroExpander<'a> {
                     match_idx += 1;
                     if match_idx == d.len() {
                         // don't include delimiters
-                        let keep = tokens.len() - match_idx;
+                        // The final delimiter stays in `tok` as the argument's
+                        // end token; preceding delimiter tokens are in `tokens`.
+                        let keep = tokens.len() + 1 - match_idx;
                         tokens.truncate(keep);
                         break;
                     }
@@ -484,12 +490,16 @@ impl<'a> MacroContextInterface<'a> for MacroExpander<'a> {
             if depth == 0 && !is_delimited {
                 // undelimited arg: stop after a single token or a {...} group
                 if start.text != "{" || tok.text == "}" {
+                    // Only the final token is needed in both the body and end
+                    // marker. All earlier tokens can move without Arc clones.
+                    tokens.push(tok.clone());
                     break;
                 }
             }
             if depth == 0 && is_delimited {
                 // keep going until delimiters matched
             }
+            tokens.push(tok);
         }
 
         // Remove outermost braces if present

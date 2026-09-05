@@ -50,8 +50,9 @@ pub struct Span<T> {
     /// Inline CSS style object
     pub style: CssStyle,
 
-    /// For `src/functions/delimsizing.rs` only
-    pub is_middle: Option<(String, Options)>,
+    /// Cold state for `src/functions/delimsizing.rs` only. Boxing keeps the
+    /// delimiter's Options out of every span and every HtmlDomNode enum slot.
+    pub is_middle: Option<Box<(String, Options)>>,
     /// For `src/functions/op.rs` and `src/functions/supsub.rs` only
     pub italic: Option<f64>,
 }
@@ -94,7 +95,7 @@ impl<T> Span<T> {
             width: width.unwrap_or(None),
             max_font_size: max_font_size.unwrap_or_default(),
             style: style.unwrap_or_default(),
-            is_middle,
+            is_middle: is_middle.map(Box::new),
             italic: None,
         };
 

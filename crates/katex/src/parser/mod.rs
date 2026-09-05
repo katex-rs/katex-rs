@@ -975,7 +975,7 @@ impl<'a> Parser<'a> {
         };
         let mut s = String::new();
         loop {
-            let next = self.fetch()?.clone();
+            let next = self.fetch()?;
             if next.text == "EOF" {
                 break;
             }
@@ -1027,7 +1027,7 @@ impl<'a> Parser<'a> {
         optional: bool,
     ) -> Result<Option<ParseNodeSize>, ParseError> {
         self.gullet.consume_spaces()?;
-        let res = if !optional && self.gullet.future_mut()?.text != "{" {
+        let res = if !optional && self.gullet.future_ref()?.text != "{" {
             Some(self.parse_regex_group(
                 |s| {
                     let t = s.trim();

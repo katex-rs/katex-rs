@@ -172,3 +172,19 @@ pub fn ord_argument(arg: &ParseNode) -> Vec<ParseNode> {
     }
     vec![arg.clone()]
 }
+
+/// Move an already-owned argument rather than cloning its entire subtree.
+pub(crate) fn ord_argument_owned(arg: ParseNode) -> Vec<ParseNode> {
+    match arg {
+        ParseNode::OrdGroup(ord) => ord.body,
+        node => vec![node],
+    }
+}
+
+/// Ownership-preserving counterpart to `normalize_argument` for handlers.
+pub(crate) fn normalize_argument_owned(arg: ParseNode) -> ParseNode {
+    match arg {
+        ParseNode::OrdGroup(mut ord) if ord.body.len() == 1 => ord.body.remove(0),
+        node => node,
+    }
+}

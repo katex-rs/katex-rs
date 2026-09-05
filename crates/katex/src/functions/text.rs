@@ -4,7 +4,7 @@
 //! migrated from KaTeX's text.js.
 
 use crate::build_common::make_span;
-use crate::define_function::{FunctionDefSpec, FunctionPropSpec, ord_argument};
+use crate::define_function::{FunctionDefSpec, FunctionPropSpec, ord_argument_owned};
 use crate::dom_tree::HtmlDomNode;
 use crate::mathml_tree::MathDomNode;
 use crate::options::{FontShape, FontWeight, Options};
@@ -97,8 +97,8 @@ pub fn define_text(ctx: &mut crate::KatexContext) {
             allowed_in_text: true,
             ..Default::default()
         },
-        handler: Some(|context, args, _opt_args| {
-            let body = ord_argument(&args[0]);
+        handler: Some(|context, mut args, _opt_args| {
+            let body = ord_argument_owned(args.remove(0));
             Ok(ParseNode::Text(ParseNodeText {
                 mode: context.parser.mode,
                 loc: context.loc(),

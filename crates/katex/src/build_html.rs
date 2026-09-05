@@ -459,8 +459,12 @@ impl PrevTracker {
                 };
                 f(current, node)
             }
-            PrevNodeState::Located(_) => {
-                let mut prev_path = current_path.to_vec();
+            PrevNodeState::Located(path) => {
+                // Insertions can shift an ancestor of the current node. Re-seek
+                // from the current path, reusing the previous path's allocation.
+                let mut prev_path = core::mem::take(&mut path.0);
+                prev_path.clear();
+                prev_path.extend_from_slice(current_path);
                 if find_prev_nonspace_path(root, &mut prev_path) {
                     let prev_slice = prev_path.as_slice();
                     let nodes = two_nodes_mut_by_path(root, current_path, prev_slice);
@@ -481,8 +485,11 @@ impl PrevTracker {
         }
     }
 
-    fn set_located(&mut self, path: NodePath) {
-        self.state = PrevNodeState::Located(path);
+    fn set_located(&mut self, path: &mut Vec<usize>) {
+        match &mut self.state {
+            PrevNodeState::Located(previous) => core::mem::swap(&mut previous.0, path),
+            _ => self.state = PrevNodeState::Located(NodePath::new(core::mem::take(path))),
+        }
     }
 
     fn set_owned_dummy(&mut self, node: HtmlDomNode) {
@@ -561,6 +568,7 @@ where
         true
     });
 
+    let mut current_path = Vec::new();
     while let Some(frame_index) = frames.len().checked_sub(1) {
         let Some(len) = container_len(root, &frames[frame_index].path) else {
             frames.pop();
@@ -578,7 +586,8 @@ where
         }
 
         let current_index = frames[frame_index].index;
-        let mut current_path = frames[frame_index].path.clone();
+        current_path.clear();
+        current_path.extend_from_slice(&frames[frame_index].path);
         current_path.push(current_index);
         let container_path_len = current_path.len().saturating_sub(1);
 
@@ -593,7 +602,7 @@ where
         if is_partial_group {
             frames[frame_index].index = current_index + 1;
             frames.push(TraverseFrame {
-                path: current_path,
+                path: core::mem::take(&mut current_path),
                 index: 0,
             });
             continue;
@@ -670,7 +679,7 @@ where
         }
 
         if nonspace {
-            prev.set_located(NodePath::new(current_path));
+            prev.set_located(&mut current_path);
         }
 
         frames[frame_index].index = current_index + 1 + skip_inserted;

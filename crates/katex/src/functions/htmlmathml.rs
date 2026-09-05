@@ -7,7 +7,7 @@
 use crate::build_common::make_fragment;
 use crate::build_html;
 use crate::build_mathml;
-use crate::define_function::ord_argument;
+use crate::define_function::ord_argument_owned;
 use crate::define_function::{FunctionDefSpec, FunctionPropSpec};
 use crate::dom_tree::HtmlDomNode;
 use crate::mathml_tree::MathDomNode;
@@ -26,12 +26,12 @@ pub fn define_htmlmathml(ctx: &mut crate::KatexContext) {
             allowed_in_argument: true,
             ..Default::default()
         },
-        handler: Some(|context, args, _opt_args| {
+        handler: Some(|context, mut args, _opt_args| {
             Ok(AnyParseNode::HtmlMathMl(ParseNodeHtmlMathMl {
                 mode: context.parser.mode,
                 loc: context.loc(),
-                html: ord_argument(&args[0]),
-                mathml: ord_argument(&args[1]),
+                html: ord_argument_owned(args.remove(0)),
+                mathml: ord_argument_owned(args.remove(0)),
             }))
         }),
         html_builder: Some(html_builder),

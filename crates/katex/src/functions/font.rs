@@ -5,7 +5,7 @@
 
 use phf::phf_map;
 
-use crate::define_function::{FunctionDefSpec, FunctionPropSpec, normalize_argument};
+use crate::define_function::{FunctionDefSpec, FunctionPropSpec, normalize_argument_owned};
 use crate::dom_tree::HtmlDomNode;
 use crate::functions::mclass::binrel_class;
 use crate::mathml_tree::MathDomNode;
@@ -87,8 +87,8 @@ pub fn define_font(ctx: &mut KatexContext) {
             allowed_in_argument: true,
             ..Default::default()
         },
-        handler: Some(|context, args, _opt_args| {
-            let body = normalize_argument(&args[0]);
+        handler: Some(|context, mut args, _opt_args| {
+            let body = normalize_argument_owned(args.remove(0));
             let mut func = context.func_name.to_owned();
 
             // Apply aliases
@@ -102,7 +102,7 @@ pub fn define_font(ctx: &mut KatexContext) {
                 mode: context.parser.mode,
                 loc: context.loc(),
                 font,
-                body: Box::new(body.clone()),
+                body: Box::new(body),
             }))
         }),
         html_builder: Some(html_builder),
@@ -118,22 +118,23 @@ pub fn define_font(ctx: &mut KatexContext) {
             num_args: 1,
             ..Default::default()
         },
-        handler: Some(|context, args, _opt_args| {
-            let body = &args[0];
+        handler: Some(|context, mut args, _opt_args| {
+            let body = args.remove(0);
             let is_character_box = body.is_character_box()?;
+            let mclass = binrel_class(&body);
 
             // Create nested structure: mclass containing font
             let font_node = ParseNode::Font(ParseNodeFont {
                 mode: context.parser.mode,
                 loc: context.loc(),
                 font: "boldsymbol".to_owned(),
-                body: Box::new(body.clone()),
+                body: Box::new(body),
             });
 
             Ok(ParseNode::Mclass(ParseNodeMclass {
                 mode: context.parser.mode,
                 loc: context.loc(),
-                mclass: binrel_class(body),
+                mclass,
                 body: vec![font_node],
                 is_character_box,
             }))

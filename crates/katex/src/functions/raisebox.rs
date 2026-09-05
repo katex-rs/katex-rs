@@ -23,9 +23,9 @@ pub fn define_raisebox(ctx: &mut crate::KatexContext) {
             allowed_in_text: true,
             ..Default::default()
         },
-        handler: Some(|context, args, _opt_args| {
-            let amount = match &args[0] {
-                ParseNode::Size(size_node) => size_node.value.clone(),
+        handler: Some(|context, mut args, _opt_args| {
+            let amount = match args.remove(0) {
+                ParseNode::Size(size_node) => size_node.value,
                 _ => {
                     return Err(ParseError::new(ParseErrorKind::ArgumentMustBeSize {
                         position: "First",
@@ -33,7 +33,7 @@ pub fn define_raisebox(ctx: &mut crate::KatexContext) {
                 }
             };
 
-            let body = args[1].clone();
+            let body = args.remove(0);
 
             Ok(ParseNode::Raisebox(ParseNodeRaisebox {
                 mode: context.parser.mode,

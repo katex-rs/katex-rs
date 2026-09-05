@@ -39,6 +39,10 @@ const fn is_combining_mark(ch: char) -> bool {
     (ch as u32) >= 0x0300 && (ch as u32) <= 0x036F
 }
 
+// Single printable ASCII characters need no shared text ownership. Source
+// locations still retain the original input, including for these static tokens.
+const PRINTABLE_ASCII: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+
 #[inline]
 const fn is_ascii_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\r' | b'\n')
@@ -327,6 +331,10 @@ impl<'a> Lexer<'a> {
                 self.last_index - matched.mlen,
                 self.last_index - matched.skip,
             ),
+            BranchKind::NormalWithAccents if matched.mlen == 1 && slice.as_bytes()[0] < 0x7f => {
+                let index = usize::from(slice.as_bytes()[0] - b' ');
+                TokenText::Static(&PRINTABLE_ASCII[index..index + 1])
+            }
             BranchKind::ControlSymbol
             | BranchKind::NormalWithAccents
             | BranchKind::Verb
