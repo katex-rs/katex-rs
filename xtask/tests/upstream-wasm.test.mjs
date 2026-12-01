@@ -99,3 +99,12 @@ test('command and font diagnostics without an upstream token pass undefined', ()
   });
   assert.deepEqual(seen, [['htmlExtension', undefined], ['mathVsTextAccents', undefined], ['symbolNotInFont', undefined]]);
 });
+
+test('each render reads current own settings and macro values', () => {
+  const macros = {'\\m': 'x'};
+  const opts = {output: 'MaThMl', strict: 'IgNoRe', macros};
+  assert.match(renderToString('\\m', opts), /<mi>x<\/mi>/);
+  macros['\\m'] = 'y';
+  Object.defineProperty(opts, 'output', {get() { return 'html'; }});
+  assert.equal(renderToString('\\m', opts), renderToString('y', {output: 'html'}));
+});

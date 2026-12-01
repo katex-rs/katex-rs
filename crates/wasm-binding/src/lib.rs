@@ -119,6 +119,15 @@ fn parse_js_string(value: &JsValue, key: &str) -> Result<String, JsValue> {
         .ok_or_else(|| js_error(&format!("option '{key}' must be a string")))
 }
 
+fn own_option(obj: &Object, key: &JsValue, name: &str) -> Result<Option<JsValue>, JsValue> {
+    if !Object::has_own(obj, key) {
+        return Ok(None);
+    }
+    let value =
+        Reflect::get(obj, key).map_err(|_| js_error(&format!("failed to read option '{name}'")))?;
+    Ok((!value.is_null_or_undefined()).then_some(value))
+}
+
 fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
     if options.is_undefined() || options.is_null() {
         return Ok(JsSettings {
@@ -132,77 +141,58 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
     }
 
     let obj: Object = options.into();
-    let get = |key: &str| -> Result<JsValue, JsValue> {
-        // Upstream ignores inherited settings, including polluted prototypes.
-        // Do not call obj.hasOwnProperty, which callers can shadow.
-        if !Object::has_own(&obj, &JsValue::from_str(key)) {
-            return Ok(JsValue::UNDEFINED);
-        }
-        Reflect::get(&obj, &JsValue::from_str(key))
-            .map_err(|_| js_error(&format!("failed to read option '{key}'")))
-    };
-    let opt_bool = |key: &str| -> Result<Option<bool>, JsValue> {
-        let v = get(key)?;
-        if v.is_undefined() || v.is_null() {
-            Ok(None)
-        } else {
-            Ok(Some(parse_js_bool(&v, key)?))
-        }
-    };
-    let opt_number = |key: &str| -> Result<Option<f64>, JsValue> {
-        let v = get(key)?;
-        if v.is_undefined() || v.is_null() {
-            Ok(None)
-        } else {
-            Ok(Some(parse_js_number(&v, key)?))
-        }
-    };
-    let opt_string = |key: &str| -> Result<Option<String>, JsValue> {
-        let v = get(key)?;
-        if v.is_undefined() || v.is_null() {
-            Ok(None)
-        } else {
-            Ok(Some(parse_js_string(&v, key)?))
-        }
-    };
+    // Cache the property names, not the options: accessors and mutable
+    // option/macro objects must still be read afresh on every render.
+    macro_rules! option {
+        ($name:literal) => {{
+            thread_local! { static KEY: JsValue = JsValue::from_str($name); }
+            KEY.with(|key| own_option(&obj, key, $name))?
+        }};
+        ($name:literal, $parse:ident) => {
+            option!($name).map(|v| $parse(&v, $name)).transpose()?
+        };
+    }
 
     let mut settings = Settings::default();
     let mut exception = None;
 
-    if let Some(display_mode) = opt_bool("displayMode")? {
+    if let Some(display_mode) = option!("displayMode", parse_js_bool) {
         settings.display_mode = display_mode;
-    } else if let Some(display) = opt_bool("display")? {
+    } else if let Some(display) = option!("display", parse_js_bool) {
         settings.display_mode = display;
     }
 
-    match (opt_bool("throwOnError")?, opt_bool("noThrow")?) {
+    match (
+        option!("throwOnError", parse_js_bool),
+        option!("noThrow", parse_js_bool),
+    ) {
         (Some(throw_on_error), _) => settings.throw_on_error = throw_on_error,
         (None, Some(no_throw)) => settings.throw_on_error = !no_throw,
         (None, None) => {}
     }
 
-    if let Some(color) = opt_string("errorColor")? {
+    if let Some(color) = option!("errorColor", parse_js_string) {
         settings.error_color = color;
     }
 
-    if let Some(color) = opt_string("color")? {
+    if let Some(color) = option!("color", parse_js_string) {
         settings.color = Some(color);
     }
 
-    if let Some(leqno) = opt_bool("leqno")? {
+    if let Some(leqno) = option!("leqno", parse_js_bool) {
         settings.leqno = leqno;
     }
-    if let Some(fleqn) = opt_bool("fleqn")? {
+    if let Some(fleqn) = option!("fleqn", parse_js_bool) {
         settings.fleqn = fleqn;
     }
-    if let Some(color_is_text_color) = opt_bool("colorIsTextColor")? {
+    if let Some(color_is_text_color) = option!("colorIsTextColor", parse_js_bool) {
         settings.color_is_text_color = color_is_text_color;
     }
-    if let Some(global_group) = opt_bool("globalGroup")? {
+    if let Some(global_group) = option!("globalGroup", parse_js_bool) {
         settings.global_group = global_group;
     }
 
-    if let Some(min_rule_thickness) = opt_number("minRuleThickness")? {
+    if let Some(min_rule_thickness) = option!("minRuleThickness", parse_js_number) {
         if !(min_rule_thickness.is_finite() && min_rule_thickness >= 0.0) {
             return Err(js_error(
                 "option 'minRuleThickness' must be a non-negative finite number",
@@ -211,7 +201,7 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
         settings.min_rule_thickness = min_rule_thickness;
     }
 
-    if let Some(size_multiplier) = opt_number("sizeMultiplier")? {
+    if let Some(size_multiplier) = option!("sizeMultiplier", parse_js_number) {
         if !(size_multiplier.is_finite() && size_multiplier >= 0.0) {
             return Err(js_error(
                 "option 'sizeMultiplier' must be a non-negative finite number",
@@ -220,7 +210,7 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
         settings.size_multiplier = size_multiplier;
     }
 
-    if let Some(max_size) = opt_number("maxSize")? {
+    if let Some(max_size) = option!("maxSize", parse_js_number) {
         if !(max_size.is_finite() && max_size >= 0.0) {
             return Err(js_error(
                 "option 'maxSize' must be a non-negative finite number",
@@ -229,7 +219,7 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
         settings.max_size = max_size;
     }
 
-    if let Some(max_expand) = opt_number("maxExpand")? {
+    if let Some(max_expand) = option!("maxExpand", parse_js_number) {
         if !(max_expand.is_finite() && max_expand >= 0.0) {
             return Err(js_error(
                 "option 'maxExpand' must be a finite non-negative integer",
@@ -241,16 +231,16 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
         settings.max_expand = max_expand as usize;
     }
 
-    let strict_value = get("strict")?;
-    if !strict_value.is_undefined() && !strict_value.is_null() {
+    if let Some(strict_value) = option!("strict") {
         if let Some(strict_bool) = strict_value.as_bool() {
             settings.strict = StrictSetting::Bool(strict_bool);
         } else if let Some(strict_string) = strict_value.as_string() {
-            let strict_mode = match strict_string.to_lowercase().as_str() {
-                "ignore" => StrictMode::Ignore,
-                "warn" => StrictMode::Warn,
-                "error" => StrictMode::Error,
+            let strict_mode = match strict_string.as_str() {
+                s if s.eq_ignore_ascii_case("ignore") => StrictMode::Ignore,
+                s if s.eq_ignore_ascii_case("warn") => StrictMode::Warn,
+                s if s.eq_ignore_ascii_case("error") => StrictMode::Error,
                 other => {
+                    let other = other.to_lowercase();
                     return Err(js_error(&format!(
                         "option 'strict' string not recognized: '{other}'; expected 'ignore' | 'warn' | 'error'",
                     )));
@@ -286,8 +276,7 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
         }
     }
 
-    let trust_value = get("trust")?;
-    if !trust_value.is_undefined() && !trust_value.is_null() {
+    if let Some(trust_value) = option!("trust") {
         if let Some(trust_bool) = trust_value.as_bool() {
             settings.trust = TrustSetting::Bool(trust_bool);
         } else {
@@ -295,12 +284,13 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
         }
     }
 
-    if let Some(output) = opt_string("output")? {
-        settings.output = match output.to_lowercase().as_str() {
-            "html" => OutputFormat::Html,
-            "mathml" => OutputFormat::Mathml,
-            "htmlandmathml" => OutputFormat::HtmlAndMathml,
+    if let Some(output) = option!("output", parse_js_string) {
+        settings.output = match output.as_str() {
+            s if s.eq_ignore_ascii_case("html") => OutputFormat::Html,
+            s if s.eq_ignore_ascii_case("mathml") => OutputFormat::Mathml,
+            s if s.eq_ignore_ascii_case("htmlAndMathml") => OutputFormat::HtmlAndMathml,
             other => {
+                let other = other.to_lowercase();
                 return Err(js_error(&format!(
                     "option 'output' must be one of 'html', 'mathml', 'htmlAndMathml'; received '{other}'",
                 )));
@@ -308,8 +298,7 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
         };
     }
 
-    let macros_value = get("macros")?;
-    if !macros_value.is_undefined() && !macros_value.is_null() {
+    if let Some(macros_value) = option!("macros") {
         if Array::is_array(&macros_value) {
             return Err(js_error(
                 "option 'macros' must be a plain object, not an array",
@@ -326,7 +315,7 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
             let Some(name) = key.as_string() else {
                 return Err(js_error("macros keys must be strings"));
             };
-            let value = Reflect::get(&macros_obj, &JsValue::from_str(&name))
+            let value = Reflect::get(&macros_obj, &key)
                 .map_err(|_| js_error(&format!("failed to read macros['{name}']")))?;
             let Some(expansion) = value.as_string() else {
                 return Err(js_error(&format!("macros['{name}'] must be a string")));
