@@ -217,6 +217,15 @@ impl Options {
     /// The base size index
     pub const BASESIZE: usize = 6;
 
+    pub(crate) fn sizing_at_style(&self, style: &Style) -> (usize, f64) {
+        if self.style.id == style.id {
+            (self.size, self.size_multiplier)
+        } else {
+            let size = size_at_style(self.text_size, style);
+            (size, SIZE_MULTIPLIERS[size - 1])
+        }
+    }
+
     /// Return an options object with the given style. If `self.style ===
     /// style`, returns `self`.
     #[must_use]
@@ -226,7 +235,7 @@ impl Options {
         if self.style.id == style.id {
             self.clone()
         } else {
-            let size = size_at_style(self.text_size, style);
+            let (size, multiplier) = self.sizing_at_style(style);
             let mut new_options = self.clone();
 
             // In Javascript there is a method called 'extend'
@@ -234,7 +243,7 @@ impl Options {
             // In Rust we can use the `clone` method for this purpose.
             new_options.style = style;
             new_options.size = size;
-            new_options.size_multiplier = SIZE_MULTIPLIERS[size - 1];
+            new_options.size_multiplier = multiplier;
             new_options
         }
     }

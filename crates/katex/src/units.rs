@@ -81,13 +81,13 @@ impl KatexContext {
         } else {
             // Other relative units always refer to the textstyle font in the
             // current size.
-            let unit_options = if options.style.is_tight() {
-                options.having_style(options.style.text())
+            let (unit_size, multiplier) = if options.style.is_tight() {
+                options.sizing_at_style(options.style.text())
             } else {
-                options.clone()
+                (options.size, options.size_multiplier)
             };
 
-            let metrics = self.get_global_metrics(unit_options.size as f64);
+            let metrics = self.get_global_metrics(unit_size as f64);
             scale = match size.unit.as_ref() {
                 "ex" => metrics.x_height,
                 "em" => metrics.quad,
@@ -100,8 +100,8 @@ impl KatexContext {
 
             // If we changed options for tight style, compensate for size
             // multiplier.
-            if unit_options.size != options.size {
-                let ratio = unit_options.size_multiplier / options.size_multiplier;
+            if unit_size != options.size {
+                let ratio = multiplier / options.size_multiplier;
                 scale *= ratio;
             }
         }
@@ -324,6 +324,37 @@ mod tests {
         owned.insert(CssProperty::Top, "-0.0312em");
         assert_eq!(owned, style);
         assert_eq!(owned.to_string(), style.to_string());
+    }
+
+    #[test]
+    fn relative_units_follow_text_size_in_script_styles() {
+        let ctx = KatexContext::default();
+        for size in [1, 6, 9] {
+            let text = default_options().having_size(size);
+            for style in [style::TEXT, style::SCRIPT, style::SCRIPTSCRIPT] {
+                let opts = text.having_style(style);
+                let unit_options = if style.is_tight() {
+                    opts.having_style(style.text())
+                } else {
+                    opts.clone()
+                };
+                let metrics = ctx.get_global_metrics(unit_options.size as f64);
+                for (unit, scale) in [("em", metrics.quad), ("ex", metrics.x_height)] {
+                    let actual = ctx
+                        .calculate_size(
+                            &crate::spacing_data::Measurement { number: 1.0, unit },
+                            &opts,
+                        )
+                        .unwrap();
+                    let expected = if opts.size == unit_options.size {
+                        scale
+                    } else {
+                        scale * (unit_options.size_multiplier / opts.size_multiplier)
+                    };
+                    assert_eq!(actual, expected);
+                }
+            }
+        }
     }
 
     #[test]
