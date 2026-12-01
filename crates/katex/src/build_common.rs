@@ -585,10 +585,11 @@ pub fn make_symbol(
     options: Option<&Options>,
     classes: ClassList,
 ) -> Result<SymbolNode, ParseError> {
-    let (metrics, value) = lookup_symbol(ctx, value, font_name, mode)?.map_or_else(
-        || (None, value.to_owned()),
-        |lookup| (lookup.metrics, lookup.value.to_string()),
-    );
+    let mut utf8 = [0; 4];
+    let (metrics, value): (_, &str) = match lookup_symbol(ctx, value, font_name, mode)? {
+        Some(lookup) => (lookup.metrics, lookup.value.encode_utf8(&mut utf8)),
+        None => (None, value),
+    };
 
     if metrics.is_none()
         && let Some(options) = options
@@ -614,19 +615,19 @@ pub fn make_symbol(
     });
 
     let mut classes_vec = classes;
-    let mut style = CssStyle::with_capacity(2);
-
-    if let Some(options) = options {
-        if options.style.is_tight() {
-            classes_vec.push("mtight");
-        }
-        if let Some(color) = options.get_color() {
-            style.insert(CssProperty::Color, color);
-        }
+    if options.is_some_and(|o| o.style.is_tight()) {
+        classes_vec.push("mtight");
     }
+    let style = options
+        .and_then(Options::get_color)
+        .map_or_else(CssStyle::default, |color| {
+            let mut style = CssStyle::with_capacity(1);
+            style.insert(CssProperty::Color, color);
+            style
+        });
 
     let mut symbol = SymbolNode::builder()
-        .text(&value)
+        .text(value)
         .height(height)
         .depth(depth)
         .italic(italic)
