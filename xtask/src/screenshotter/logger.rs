@@ -1,7 +1,7 @@
+use std::io::{self, IsTerminal as _};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use atty::Stream as AttyStream;
 use console::{Color, style};
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
 
@@ -69,7 +69,7 @@ impl Logger {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(LoggerInner {
-                is_tty: atty::is(AttyStream::Stdout),
+                is_tty: io::stdout().is_terminal(),
                 stdout: Mutex::new(()),
                 stderr: Mutex::new(()),
             }),
