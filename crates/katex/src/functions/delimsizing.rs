@@ -456,13 +456,11 @@ fn middle_html_builder(
         }));
     };
 
-    let mut middle_delim = if group.delim == "." {
-        build_html::make_null_delimiter(options, ClassList::Empty)
-    } else {
-        sized_delim(ctx, &group.delim, 1, options, group.mode, vec![])?
-    };
-
-    // Mark as middle delimiter
+    if group.delim == "." {
+        return Ok(build_html::make_null_delimiter(options, ClassList::Empty).into());
+    }
+    // Only a visible delimiter needs to be resized by the enclosing pair.
+    let mut middle_delim = sized_delim(ctx, &group.delim, 1, options, group.mode, vec![])?;
     middle_delim.is_middle = Some(Box::new((group.delim.clone(), options.clone())));
 
     Ok(middle_delim.into())

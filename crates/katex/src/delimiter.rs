@@ -140,12 +140,12 @@ pub fn make_small_delim<T: Into<ClassList>>(
         "Main-Regular",
         mode,
         Some(options),
-        classes.clone(),
+        ClassList::Empty,
     )?;
     let mut span = style_wrap(text.into(), style, options, classes);
 
     if center {
-        span = center_span(span, options, TEXT);
+        span = center_span(span, options, style);
     }
 
     Ok(span)
@@ -501,11 +501,10 @@ pub fn make_stacked_delim<T: Into<ClassList>>(
     let minimal_height = top_height_total + bottom_height_total + middle_height_total;
 
     let delta = (height_total - minimal_height) / (middle_factor * repeat_height_total);
-    let repeat_count = delta.ceil().max(0.0) as i32;
+    let repeat_count = delta.ceil().max(0.0);
 
     // Compute the total height of the delimiter including all the symbols
-    let real_height_total =
-        (f64::from(repeat_count) * middle_factor).mul_add(repeat_height_total, minimal_height);
+    let real_height_total = minimal_height + repeat_count * middle_factor * repeat_height_total;
 
     // Calculate the depth
     let axis_height = options.font_metrics().axis_height;
@@ -646,7 +645,7 @@ pub fn make_sqrt_image(
     let mut span = match delimiter_type {
         DelimiterType::Small(_style) => {
             // Get an SVG that is derived from glyph U+221A in font KaTeX-Main.
-            view_box_height = 1000.0f64.mul_add(extra_vinculum, 1000.0) + VB_PAD;
+            view_box_height = 1000.0 + 1000.0 * extra_vinculum + VB_PAD;
             if height < 1.0 {
                 size_multiplier = 1.0; // mimic a \textfont radical
             } else if height < 1.4 {
@@ -657,7 +656,7 @@ pub fn make_sqrt_image(
             let span = sqrt_svg(
                 "sqrtMain",
                 span_height,
-                view_box_height as i32,
+                view_box_height,
                 extra_vinculum,
                 options,
             );
@@ -674,7 +673,7 @@ pub fn make_sqrt_image(
             let mut span = sqrt_svg(
                 &format!("sqrtSize{size}"),
                 span_height,
-                view_box_height as i32,
+                view_box_height,
                 extra_vinculum,
                 options,
             );
@@ -688,11 +687,11 @@ pub fn make_sqrt_image(
             // Tall sqrt. In TeX, this would be stacked using multiple glyphs.
             span_height = height + extra_vinculum + EM_PAD;
             tex_height = height + extra_vinculum;
-            view_box_height = 1000.0f64.mul_add(height, extra_vinculum).round();
+            view_box_height = (1000.0 * height + extra_vinculum).floor() + VB_PAD;
             let mut span = sqrt_svg(
                 "sqrtTall",
                 span_height,
-                view_box_height as i32,
+                view_box_height,
                 extra_vinculum,
                 options,
             );
@@ -718,15 +717,11 @@ pub fn make_sqrt_image(
 fn sqrt_svg(
     sqrt_name: &str,
     height: f64,
-    view_box_height: i32,
+    view_box_height: f64,
     extra_vinculum: f64,
     options: &Options,
 ) -> DomSpan {
-    let path = sqrt_path(
-        sqrt_name,
-        1000.0 * extra_vinculum,
-        f64::from(view_box_height),
-    );
+    let path = sqrt_path(sqrt_name, extra_vinculum, view_box_height);
     let path_node = PathNode {
         path_name: sqrt_name.to_owned(),
         alternate: Some(path),
