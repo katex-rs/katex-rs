@@ -874,49 +874,29 @@ impl<'a> Parser<'a> {
     /// Matches the JS implementation from KaTeX/src/Parser.js
     #[expect(clippy::unused_self)]
     fn form_ligatures(&self, group: &mut Vec<ParseNode>) {
-        let mut n = group.len() as isize - 1;
-        let mut i = 0usize;
-
-        while (i as isize) < n {
-            let a = group[i].clone();
-            let v = a.text();
-            if v == Some("-") && group[i + 1].text() == Some("-") {
-                if (i as isize + 1) < n && group[i + 2].text() == Some("-") {
-                    group.splice(
-                        i..i + 3,
-                        vec![ParseNode::TextOrd(parse_node::ParseNodeTextOrd {
-                            mode: Mode::Text,
-                            loc: a.loc().range_ref(group[i + 2].loc()),
-                            text: TokenText::from("---"),
-                        })],
-                    );
-                    n -= 2;
-                } else {
-                    group.splice(
-                        i..i + 2,
-                        vec![ParseNode::TextOrd(parse_node::ParseNodeTextOrd {
-                            mode: Mode::Text,
-                            loc: a.loc().range_ref(group[i + 1].loc()),
-                            text: TokenText::from("--"),
-                        })],
-                    );
-                    n -= 1;
+        let mut i = 0;
+        while i + 1 < group.len() {
+            let (text, count) = match (group[i].text(), group[i + 1].text()) {
+                (Some("-"), Some("-"))
+                    if group.get(i + 2).and_then(ParseNode::text) == Some("-") =>
+                {
+                    ("---", 3)
                 }
-            }
-            if let Some(ch) = v
-                && (ch == "'" || ch == "`")
-                && group[i + 1].text() == v
-            {
-                group.splice(
-                    i..i + 2,
-                    vec![ParseNode::TextOrd(parse_node::ParseNodeTextOrd {
-                        mode: Mode::Text,
-                        loc: a.loc().range_ref(group[i + 1].loc()),
-                        text: TokenText::from(format!("{ch}{ch}")),
-                    })],
-                );
-                n -= 1;
-            }
+                (Some("-"), Some("-")) => ("--", 2),
+                (Some("'"), Some("'")) => ("''", 2),
+                (Some("`"), Some("`")) => ("``", 2),
+                _ => {
+                    i += 1;
+                    continue;
+                }
+            };
+            let loc = group[i].loc().range_ref(group[i + count - 1].loc());
+            group[i] = ParseNode::TextOrd(parse_node::ParseNodeTextOrd {
+                mode: Mode::Text,
+                loc,
+                text: TokenText::Static(text),
+            });
+            group.drain(i + 1..i + count);
             i += 1;
         }
     }
