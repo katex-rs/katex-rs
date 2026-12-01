@@ -154,8 +154,8 @@ pub fn html_builder(
     ctx: &KatexContext,
 ) -> Result<HtmlDomNode, ParseError> {
     // Accents are handled in the TeXbook pg. 443, rule 12.
-    let (group, base, supsub_group) = match node {
-        ParseNode::Accent(accent_node) => (accent_node, &accent_node.base, None),
+    let (group, accent_node, supsub_group) = match node {
+        ParseNode::Accent(group) => (group, node, None),
         ParseNode::SupSub(supsub) => {
             // If our base is a character box, and we have superscripts and
             // subscripts, the supsub will defer to us. In particular, we want
@@ -164,8 +164,8 @@ pub fn html_builder(
             // affected by the height of the accent). We accomplish this by
             // sticking the base of the accent into the base of the supsub, and
             // rendering that, while keeping track of where the accent is.
-            if let Some(base) = &supsub.base
-                && let ParseNode::Accent(accent) = &**base
+            if let Some(accent_node) = supsub.base.as_deref()
+                && let ParseNode::Accent(accent) = accent_node
             {
                 // The real accent group is the base of the supsub group
                 let group = accent;
@@ -179,7 +179,7 @@ pub fn html_builder(
                 // result.
                 let supsub_group = build_html::build_group(ctx, &grp, options, None)?;
 
-                (group, base, Some(supsub_group))
+                (group, accent_node, Some(supsub_group))
             } else {
                 return Err(ParseError::new(ParseErrorKind::ExpectedSupSubBaseNode {
                     node: NodeType::Accent,
@@ -194,6 +194,7 @@ pub fn html_builder(
     };
 
     // Build the base group
+    let base = &group.base;
     let body = build_html::build_group(ctx, base, &options.having_cramped_style(), None)?;
     // Does the accent need to shift for the skew of a character?
     let must_shift = group.is_shifty.unwrap_or(false) && base.is_character_box()?;
@@ -220,7 +221,7 @@ pub fn html_builder(
 
     // Build the accent
     let accent_body = if group.is_stretchy.unwrap_or(false) {
-        let accent_body = svg_span(&ParseNode::Accent(group.clone()), options)?;
+        let accent_body = svg_span(accent_node, options)?;
 
         let wrapper_style = (skew > 0.0).then(|| {
             let mut style = CssStyle::with_capacity(2);

@@ -55,7 +55,7 @@ pub fn html_builder(
     ctx: &KatexContext,
 ) -> Result<HtmlDomNode, ParseError> {
     // Pull out the `ParseNode<"horizBrace">` if `grp` is a "supsub" node.
-    let (group, sup_sub_group) = match node {
+    let (group, brace_node, sup_sub_group) = match node {
         ParseNode::SupSub(supsub) => {
             let base = supsub
                 .base
@@ -86,9 +86,9 @@ pub fn html_builder(
                 None
             };
 
-            (group, sup_group)
+            (group, base.as_ref(), sup_group)
         }
-        ParseNode::HorizBrace(hb) => (hb, None),
+        ParseNode::HorizBrace(hb) => (hb, node, None),
         _ => {
             return Err(ParseError::new(ParseErrorKind::ExpectedHorizBraceOrSupSub));
         }
@@ -103,7 +103,7 @@ pub fn html_builder(
     )?;
 
     // Create the stretchy element
-    let brace_body = svg_span(&ParseNode::HorizBrace(group.clone()), options)?;
+    let brace_body = svg_span(brace_node, options)?;
 
     // Generate the vlist, with the appropriate kerns
     let vlist = if group.is_over {
