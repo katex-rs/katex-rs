@@ -8,6 +8,39 @@ use katex::{
     types::{CssProperty, StrictMode, StrictSetting, TrustSetting},
 };
 
+#[test]
+fn root_bases_keep_nobreak_glue_and_leave_newlines_outside() {
+    let ctx = KatexContext::default();
+    let tree = parse(&ctx, r"a+\nobreak b\\c+d", &Settings::default()).unwrap();
+    let HtmlDomNode::DomSpan(html) =
+        katex::build_html::build_html(&ctx, &tree, &Options::default()).unwrap()
+    else {
+        panic!("expected katex-html");
+    };
+    let lines: Vec<String> = html
+        .children
+        .iter()
+        .map(|node| {
+            if node.has_class("katex-newline") {
+                return "BR".to_owned();
+            }
+            let HtmlDomNode::DomSpan(base) = node else {
+                panic!("expected base")
+            };
+            assert!(base.classes.contains("katex-base"));
+            assert!(base.children[0].has_class("katex-strut"));
+            base.children
+                .iter()
+                .filter_map(|n| match n {
+                    HtmlDomNode::Symbol(s) => Some(s.text.as_str()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect();
+    assert_eq!(lines, ["a+b", "BR", "c+", "d"]);
+}
+
 // Preserve the parent of every glue node as well as its width. Checking only
 // the flattened text would miss glue that wrongly becomes part of a link.
 fn shape(nodes: &[HtmlDomNode]) -> String {

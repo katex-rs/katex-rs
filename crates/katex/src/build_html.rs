@@ -280,8 +280,9 @@ fn set_ord(classes: &mut ClassList) {
 type GlueInsertion = (usize, &'static MeasurementStatic);
 
 struct GluePlan {
-    /// One list per partial-group container, in depth-first order.
+    /// Containers in depth-first order, only through the last edit.
     containers: Vec<Vec<GlueInsertion>>,
+    next_container: usize,
     prev_type: Option<DomType>,
     /// The insertion cursor advances even over explicit spaces. The atom
     /// type used to calculate spacing does not.
@@ -290,35 +291,41 @@ struct GluePlan {
 }
 
 impl GluePlan {
+    fn atom(&mut self, next: Option<DomType>, tight: bool, container: usize) {
+        if let (Some(left), Some(right)) = (self.prev_type, next) {
+            let table = if tight { &TIGHT_SPACINGS } else { &SPACINGS };
+            if let Some(glue) = table
+                .get(left.as_str())
+                .and_then(|row| row.get(right.as_str()))
+            {
+                let (id, offset) = self.after.unwrap_or((container, 0));
+                if id >= self.containers.len() {
+                    self.containers.resize_with(id + 1, Vec::new);
+                }
+                self.containers[id].push((offset, glue));
+            }
+        }
+        self.prev_type = next;
+    }
+
     fn visit(&mut self, node: &HtmlDomNode, container: usize, index: usize) {
         if node.has_class("mspace") {
             if self.is_root && node.has_class("katex-newline") {
                 self.prev_type = None;
             }
         } else {
-            let next = get_type_of_dom_tree(node, None);
-            if let (Some(left), Some(right)) = (self.prev_type, next) {
-                let table = if node.has_class("mtight") {
-                    &TIGHT_SPACINGS
-                } else {
-                    &SPACINGS
-                };
-                if let Some(glue) = table
-                    .get(left.as_str())
-                    .and_then(|row| row.get(right.as_str()))
-                {
-                    let (id, offset) = self.after.unwrap_or((container, 0));
-                    self.containers[id].push((offset, glue));
-                }
-            }
-            self.prev_type = next;
+            self.atom(
+                get_type_of_dom_tree(node, None),
+                node.has_class("mtight"),
+                container,
+            );
         }
         self.after = Some((container, index + 1));
     }
 
     fn scan(&mut self, nodes: &[HtmlDomNode]) {
-        let container = self.containers.len();
-        self.containers.push(Vec::new());
+        let container = self.next_container;
+        self.next_container += 1;
         for (i, node) in nodes.iter().enumerate() {
             if let Some(children) = check_partial_group(node) {
                 self.scan(children);
@@ -338,7 +345,9 @@ fn apply_glue(
     ctx: &KatexContext,
     options: &Options,
 ) -> Result<(), ParseError> {
-    let edits = plans.next().expect("one glue plan per visited container");
+    let Some(edits) = plans.next() else {
+        return Ok(());
+    };
     for node in &mut *nodes {
         if let Some(children) = check_partial_group_mut(node) {
             apply_glue(children, plans, ctx, options)?;
@@ -408,7 +417,9 @@ pub fn build_expression(
     // Reserve space for the initial pass so we avoid repeated growth while
     // walking the expression. This mirrors the parser optimizations and keeps
     // the hot HTML building path lightweight.
-    let mut groups: Vec<HtmlDomNode> = Vec::with_capacity(expression.len());
+    let mut groups: Vec<HtmlDomNode> = Vec::with_capacity(
+        expression.len() + usize::from(is_real_group.is_root() && !expression.is_empty()),
+    );
 
     for node in expression {
         let output = build_group(ctx, node, options, None)?;
@@ -443,33 +454,28 @@ pub fn build_expression(
         _ => options,
     };
 
-    let mut left = make_span(
-        surrounding.0.as_ref().map_or("leftmost", DomType::as_str),
-        vec![],
-        Some(options),
-        None,
-    );
-    let mut right = make_span(
-        surrounding.1.as_ref().map_or("rightmost", DomType::as_str),
-        vec![],
-        Some(options),
-        None,
-    );
+    let mut left = ClassList::Static(surrounding.0.as_ref().map_or("leftmost", DomType::as_str));
+    let mut right = ClassList::Static(surrounding.1.as_ref().map_or("rightmost", DomType::as_str));
     let is_root = is_real_group.is_root();
     let mut bins = BinCursor::default();
-    bins.atom(&mut left.classes, is_root);
+    bins.atom(&mut left, is_root);
     bins.scan(&mut groups, is_root);
-    bins.atom(&mut right.classes, is_root);
+    bins.atom(&mut right, is_root);
 
     let mut plan = GluePlan {
         containers: Vec::new(),
-        prev_type: left.classes.first().and_then(|c| DomType::from_str(c).ok()),
+        next_container: 0,
+        prev_type: left.first().and_then(|c| DomType::from_str(c).ok()),
         after: None,
         is_root,
     };
     plan.scan(&groups);
-    plan.visit(&right.into(), 0, groups.len());
-    if plan.containers.iter().any(|edits| !edits.is_empty()) {
+    plan.atom(
+        right.first().and_then(|c| DomType::from_str(c).ok()),
+        options.style.is_tight(),
+        0,
+    );
+    if !plan.containers.is_empty() {
         apply_glue(
             &mut groups,
             &mut plan.containers.into_iter(),
@@ -581,6 +587,28 @@ fn build_html_unbreakable(children: Vec<HtmlDomNode>, options: &Options) -> Html
     HtmlDomNode::DomSpan(body)
 }
 
+// Length of the next base, including post-operator glue. An explicit
+// newline at the front is its own top-level node, not an empty base.
+fn unbreakable_len(nodes: &[HtmlDomNode]) -> usize {
+    let mut rest = nodes.iter().peekable();
+    while let Some(node) = rest.next() {
+        if node.has_class("mbin") || node.has_class("mrel") || node.has_class("allowbreak") {
+            let mut nobreak = false;
+            while let Some(space) =
+                rest.next_if(|n| n.has_class("mspace") && !n.has_class("katex-newline"))
+            {
+                nobreak |= space.has_class("nobreak");
+            }
+            if !nobreak {
+                break;
+            }
+        } else if node.has_class("katex-newline") {
+            return nodes.len() - rest.len() - 1;
+        }
+    }
+    nodes.len() - rest.len()
+}
+
 /// Build an entire parse tree into HTML DOM nodes
 ///
 /// This is the main entry point for converting a complete mathematical
@@ -659,52 +687,22 @@ pub fn build_html(
     // operation symbol like $+$ or $-$ or $\times$, where the relation or
     // binary operation is on the ``outer level'' of the formula (i.e., not
     // enclosed in {...} and not part of an \over construction)."
-    let mut parts = Vec::new();
-    let mut iter = expression.into_iter().peekable();
-    while let Some(node) = iter.next() {
-        let is_break_candidate =
-            node.has_class("mbin") || node.has_class("mrel") || node.has_class("allowbreak");
-        let is_newline = node.has_class("katex-newline");
-
-        parts.push(node);
-
-        if is_break_candidate {
-            // Put any post-operator glue on same line as operator.
-            // Watch for \nobreak along the way, and stop at \newline.
-            let mut nobreak = false;
-            while let Some(next) =
-                iter.next_if(|n| n.has_class("mspace") && !n.has_class("katex-newline"))
-            {
-                if next.has_class("nobreak") {
-                    nobreak = true;
-                }
-                parts.push(next);
-            }
-            // Don't allow break if \nobreak among the post-operator glue.
-            if !nobreak {
-                let mut chunk = Vec::with_capacity(parts.len());
-                chunk.append(&mut parts);
-                children.push(build_html_unbreakable(chunk, options));
-            }
-        } else if is_newline {
-            // Write the line except the newline
-            let newline = parts
-                .pop()
-                .ok_or_else(|| ParseError::new(ParseErrorKind::NewlineNodeNotFound))?;
-            if !parts.is_empty() {
-                let mut chunk = Vec::with_capacity(parts.len());
-                chunk.append(&mut parts);
-                children.push(build_html_unbreakable(chunk, options));
-            }
-            // Put the newline at the top level
-            children.push(newline);
+    let mut nodes = expression.into_iter();
+    while !nodes.as_slice().is_empty() {
+        let len = unbreakable_len(nodes.as_slice());
+        if len == nodes.len() {
+            // Vec's owning iterator can reuse the expression buffer here.
+            children.push(build_html_unbreakable(nodes.collect(), options));
+            break;
         }
-    }
-
-    if !parts.is_empty() {
-        let mut chunk = Vec::with_capacity(parts.len());
-        chunk.append(&mut parts);
-        children.push(build_html_unbreakable(chunk, options));
+        if len == 0 {
+            // A newline belongs directly under katex-html, not in a base.
+            children.extend(nodes.next());
+        } else {
+            let mut chunk = Vec::with_capacity(len + 1); // also holds the strut
+            chunk.extend(nodes.by_ref().take(len));
+            children.push(build_html_unbreakable(chunk, options));
+        }
     }
 
     // Now, if there was a tag, build it too and append it as a final child.
