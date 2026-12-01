@@ -49,9 +49,8 @@ Long, flat expressions do not use up the depth limit.
 
 ### Add the crate
 
-```toml
-[dependencies]
-katex-rs = "0.2"
+```bash
+cargo add katex-rs
 ```
 
 ### Render LaTeX to HTML + MathML
