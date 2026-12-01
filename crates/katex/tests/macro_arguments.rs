@@ -1,6 +1,6 @@
 //! Argument scanning and substitution at the parser/expander boundary.
 use katex::macro_expander::MacroExpander;
-use katex::macros::MacroContextInterface as _;
+use katex::macros::{MacroContextInterface as _, MacroDefinition};
 use katex::types::{Mode, ParseErrorKind, SourceLocation, Token};
 use katex::{KatexContext, OutputFormat, Settings, parse, render_to_string};
 
@@ -134,4 +134,49 @@ fn malformed_placeholders_are_reported_at_the_first_bad_token() {
         *error.kind,
         ParseErrorKind::MacroIncompletePlaceholder
     ));
+}
+
+#[test]
+fn string_macro_bodies_keep_distinct_locations_and_leave_no_tokens_on_limit() {
+    let ctx = KatexContext::default();
+    let settings = Settings::builder().max_expand(2).build();
+    settings.macros.borrow_mut().insert(
+        r"\pair".to_owned(),
+        MacroDefinition::String("ab".to_owned()),
+    );
+    let mut g = MacroExpander::new("z", &settings, Mode::Math, &ctx);
+    for text in ["t", r"\pair", r"\pair", r"\pair"] {
+        g.push_token(Token::new(text, None));
+    }
+    let mut bodies = Vec::new();
+    for _ in 0..2 {
+        let a = g.expand_next_token().unwrap();
+        let b = g.expand_next_token().unwrap();
+        assert_eq!(a.text, "a");
+        assert_eq!(b.text, "b");
+        let loc = SourceLocation::range(a.loc, b.loc).unwrap();
+        assert_eq!((loc.start, loc.end), (0, 2));
+        bodies.push(loc);
+    }
+    assert!(SourceLocation::range(bodies.pop(), bodies.pop()).is_none());
+    assert!(matches!(
+        *g.expand_next_token().unwrap_err().kind,
+        ParseErrorKind::MacroTooManyExpansions
+    ));
+    assert_eq!(g.pop_token().unwrap().text, "t");
+    assert_eq!(g.pop_token().unwrap().text, "z");
+}
+
+#[test]
+fn string_macros_substitute_placeholders_after_lexing_their_bodies() {
+    let ctx = KatexContext::default();
+    let settings = Settings::default();
+    settings.macros.borrow_mut().insert(
+        r"\swap".to_owned(),
+        MacroDefinition::String("#2##1#1".to_owned()),
+    );
+    let mut g = MacroExpander::new(r"\swap{ab}{cd}z", &settings, Mode::Math, &ctx);
+    for expected in ["c", "d", "#", "1", "a", "b", "z"] {
+        assert_eq!(g.expand_next_token().unwrap().text, expected);
+    }
 }

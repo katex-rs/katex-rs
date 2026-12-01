@@ -17,6 +17,11 @@ use crate::macros::{
 /// Map of macro definitions.
 pub type MacroMap = KeyMap<String, MacroDefinition>;
 
+enum MacroBody {
+    Text(Arc<str>),
+    Tokens(MacroExpansion),
+}
+
 fn unexpected_end(token: &Token, expected: &str) -> ParseError {
     ParseError::with_token(
         ParseErrorKind::UnexpectedEndOfMacroArgument {
@@ -320,7 +325,16 @@ impl<'a> MacroExpander<'a> {
         };
 
         let expansion = match expansion {
-            Some(exp) if !(expandable_only && exp.unexpandable == Some(true)) => exp,
+            Some(MacroBody::Text(source)) => {
+                return self
+                    .push_text_expansion(source)
+                    .map(|count| Some(count as isize));
+            }
+            Some(MacroBody::Tokens(exp))
+                if !(expandable_only && exp.unexpandable == Some(true)) =>
+            {
+                exp
+            }
             _ => {
                 if expandable_only
                     && expansion.is_none()
@@ -447,7 +461,7 @@ impl<'a> MacroExpander<'a> {
     }
 
     /// Compute expansion for a name
-    fn get_expansion(&mut self, name: &str) -> Option<MacroExpansion> {
+    fn get_expansion(&mut self, name: &str) -> Option<MacroBody> {
         // If single character has a catcode other than 13 (active), don't
         // expand it
         if name.len() <= 4
@@ -459,28 +473,21 @@ impl<'a> MacroExpander<'a> {
             return None;
         }
 
-        let definition = self.macros.get(name)?.clone();
-
-        match definition {
-            MacroDefinition::Function(f) => match f(self as &mut dyn MacroContextInterface) {
-                Ok(MacroExpansionResult::String(s)) => Some(self.string_to_expansion(&s)),
-                Ok(MacroExpansionResult::Expansion(e)) => Some(e),
-                Ok(MacroExpansionResult::Empty) => Some(MacroExpansion::default()),
-                Err(_) => None,
-            },
-            MacroDefinition::StaticFunction(f) => match f(self as &mut dyn MacroContextInterface) {
-                Ok(MacroExpansionResult::String(s)) => Some(self.string_to_expansion(&s)),
-                Ok(MacroExpansionResult::Expansion(e)) => Some(e),
-                Ok(MacroExpansionResult::Empty) => Some(MacroExpansion::default()),
-                Err(_) => None,
-            },
-            MacroDefinition::StaticStr(s) => Some(self.string_to_expansion(s)),
-            MacroDefinition::String(s) => Some(self.string_to_expansion(&s)),
-            MacroDefinition::Expansion(e) => Some(e),
-        }
+        let result = match self.macros.get(name)? {
+            MacroDefinition::StaticStr(s) => return Some(MacroBody::Text(Arc::from(*s))),
+            MacroDefinition::String(s) => return Some(MacroBody::Text(Arc::from(s.as_str()))),
+            MacroDefinition::Expansion(e) => return Some(MacroBody::Tokens(e.clone())),
+            MacroDefinition::Function(f) => Arc::clone(f)(self),
+            MacroDefinition::StaticFunction(f) => (*f)(self),
+        };
+        Some(match result.ok()? {
+            MacroExpansionResult::String(s) => MacroBody::Text(Arc::from(s.as_str())),
+            MacroExpansionResult::Expansion(e) => MacroBody::Tokens(e),
+            MacroExpansionResult::Empty => MacroBody::Tokens(MacroExpansion::default()),
+        })
     }
 
-    fn string_to_expansion(&self, expansion: &str) -> MacroExpansion {
+    fn push_text_expansion(&mut self, expansion: Arc<str>) -> Result<usize, ParseError> {
         let mut num_args = 0usize;
         if expansion.contains('#') {
             let stripped = expansion.replace("##", "");
@@ -489,20 +496,33 @@ impl<'a> MacroExpander<'a> {
             }
         }
 
-        let mut body_lexer = Lexer::new(Arc::from(expansion), self.settings);
-        let mut tokens: Vec<Token> = Vec::new();
+        // With no placeholders, lex straight onto the stack. Otherwise keep
+        // the body separate until its arguments have been read from the stack.
+        let mut body = Vec::new();
+        let base = self.stack.len();
+        let tokens = if num_args == 0 {
+            &mut self.stack
+        } else {
+            &mut body
+        };
+        let start = tokens.len();
+        let mut body_lexer = Lexer::new(expansion, self.settings);
         while let Ok(tok) = body_lexer.lex() {
             if tok.text == "EOF" {
                 break;
             }
             tokens.push(tok);
         }
-        tokens.reverse();
-        MacroExpansion {
-            tokens,
-            num_args,
-            delimiters: None,
-            unexpandable: None,
+        tokens[start..].reverse();
+        if let Err(error) = self.count_expansion(1) {
+            self.stack.truncate(base);
+            return Err(error);
+        }
+        if num_args == 0 {
+            Ok(self.stack.len() - base)
+        } else {
+            let args = self.consume_args_with_delims(num_args, None)?;
+            self.push_macro_body(body, args)
         }
     }
 
