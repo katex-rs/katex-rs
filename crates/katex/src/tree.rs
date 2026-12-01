@@ -156,17 +156,13 @@ pub use crate::mathml_tree::MathDomNode;
 
 /// Renders the provided [`VirtualNode`] into a [`String`] buffer.
 pub fn markup_to_string<T: VirtualNode + ?Sized>(node: &T) -> Result<String, ParseError> {
-    struct FormatterWriter<'a> {
-        buf: &'a mut String,
-    }
+    markup_to_string_with_capacity(node, 0)
+}
 
-    impl fmt::Write for FormatterWriter<'_> {
-        fn write_str(&mut self, s: &str) -> fmt::Result {
-            self.buf.push_str(s);
-            Ok(())
-        }
-    }
-
+pub(crate) fn markup_to_string_with_capacity<T: VirtualNode + ?Sized>(
+    node: &T,
+    capacity: usize,
+) -> Result<String, ParseError> {
     struct DisplayAdapter<'a, T: VirtualNode + ?Sized> {
         node: &'a T,
         error: &'a RefCell<Option<ParseError>>,
@@ -184,15 +180,14 @@ pub fn markup_to_string<T: VirtualNode + ?Sized>(node: &T) -> Result<String, Par
         }
     }
 
-    let mut buffer = String::new();
+    let mut buffer = String::with_capacity(capacity);
     let error = RefCell::new(None);
-    let mut writer = FormatterWriter { buf: &mut buffer };
     let adapter = DisplayAdapter {
         node,
         error: &error,
     };
 
-    if fmt::write(&mut writer, format_args!("{adapter}")).is_err() {
+    if fmt::write(&mut buffer, format_args!("{adapter}")).is_err() {
         if let Some(err) = error.into_inner() {
             return Err(err);
         }

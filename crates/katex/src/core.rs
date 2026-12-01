@@ -7,8 +7,8 @@ use crate::{
     dom_tree::{DomSpan, SymbolNode},
     parse_tree::parse_tree,
     parser::parse_node::AnyParseNode,
-    tree::VirtualNode as _,
-    types::{ParseError, ParseErrorKind, Settings},
+    tree::markup_to_string_with_capacity,
+    types::{OutputFormat, ParseError, ParseErrorKind, Settings},
 };
 
 fn render_error(
@@ -47,7 +47,15 @@ pub fn render_to_string(
     expression: &str,
     settings: &Settings,
 ) -> Result<String, ParseError> {
-    render_to_dom_tree(ctx, expression, settings)?.to_markup()
+    let dom = render_to_dom_tree(ctx, expression, settings)?;
+    // Start with the fixed envelope, plus the verbatim source annotation for
+    // MathML. Standalone virtual nodes still start with an empty buffer.
+    let capacity = match settings.output {
+        OutputFormat::Html => 64,
+        OutputFormat::Mathml => 128 + expression.len(),
+        OutputFormat::HtmlAndMathml => 256 + expression.len(),
+    };
+    markup_to_string_with_capacity(&dom, capacity)
 }
 
 /// Parse and build an expression, and place that expression in the DOM node
@@ -59,7 +67,7 @@ pub fn render(
     base_node: &Node,
     settings: &Settings,
 ) -> Result<(), ParseError> {
-    use crate::web_context::WebContext;
+    use crate::{tree::VirtualNode as _, web_context::WebContext};
 
     base_node.set_text_content(None);
     let tree = parse_tree(ctx, expression, settings)?;
