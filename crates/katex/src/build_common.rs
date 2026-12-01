@@ -580,8 +580,20 @@ pub fn make_symbol(
     options: Option<&Options>,
     classes: ClassList,
 ) -> Result<SymbolNode, ParseError> {
+    let lookup = lookup_symbol(ctx, value, font_name, mode)?;
+    make_symbol_from_lookup(value, font_name, mode, options, classes, lookup)
+}
+
+fn make_symbol_from_lookup(
+    value: &str,
+    font_name: &str,
+    mode: Mode,
+    options: Option<&Options>,
+    classes: ClassList,
+    lookup: Option<SymbolLookup>,
+) -> Result<SymbolNode, ParseError> {
     let mut utf8 = [0; 4];
-    let (metrics, value): (_, &str) = match lookup_symbol(ctx, value, font_name, mode)? {
+    let (metrics, value): (_, &str) = match lookup {
         Some(lookup) => (lookup.metrics, lookup.value.encode_utf8(&mut utf8)),
         None => (None, value),
     };
@@ -841,47 +853,51 @@ fn make_ord_inner(
 
     // Handle font selection
     if let Some(font_or_family) = font_or_family {
-        let (font_name, font_classes) = if font_or_family == "boldsymbol" {
-            // Special handling for boldsymbol
-            let font_data = bold_symbol(ctx, text, mode, ord_type)?;
-            (font_data.font_name, vec![Cow::Owned(font_data.font_class)])
+        let (font_name, static_class): (Cow<'_, str>, _) = if font_or_family == "boldsymbol" {
+            let font = bold_symbol(ctx, text, mode, ord_type)?;
+            (font.font_name.into(), Some(font.font_class))
         } else if is_font {
-            // Font command like \mathbf
-            let font_name: &str = FONT_MAP
-                .get(font_or_family)
-                .map_or(font_or_family, |entry| entry.font_name);
-            (
-                font_name.to_owned(),
-                vec![Cow::Owned(font_or_family.clone())],
+            FONT_MAP.get_entry(font_or_family).map_or_else(
+                || (font_or_family.as_str().into(), None),
+                |(&class, entry)| (entry.font_name.into(), Some(class)),
             )
         } else {
-            // Font family like \textrm
             let font_name =
                 retrieve_text_font_name(font_or_family, &options.font_weight, &options.font_shape);
-            (
-                font_name,
-                vec![
-                    Cow::Owned(font_or_family.clone()),
-                    Cow::Borrowed(options.font_weight.as_str()),
-                    Cow::Borrowed(options.font_shape.as_str()),
-                ],
-            )
+            (font_name.into(), None)
         };
-
-        if lookup_symbol(ctx, text, &font_name, mode)?
-            .is_some_and(|lookup| lookup.metrics.is_some())
+        // A glyph missing from the selected font normally falls back below,
+        // without using any of its font classes.
+        let selected_classes = || {
+            let mut classes = ClassList::Static("mord");
+            if let Some(class) = static_class {
+                classes.push(class);
+            } else {
+                classes.push(font_or_family.clone());
+                if !is_font {
+                    classes.push(options.font_weight.as_str());
+                    classes.push(options.font_shape.as_str());
+                }
+            }
+            classes
+        };
+        if let Some(found) =
+            lookup_symbol(ctx, text, &font_name, mode)?.filter(|found| found.metrics.is_some())
         {
-            let mut combined_classes = classes;
-            combined_classes.extend(font_classes);
-            return Ok(
-                make_symbol(ctx, text, &font_name, mode, Some(options), combined_classes)?.into(),
-            );
+            return Ok(make_symbol_from_lookup(
+                text,
+                &font_name,
+                mode,
+                Some(options),
+                selected_classes(),
+                Some(found),
+            )?
+            .into());
         }
 
         // Handle ligature decomposition for monospace fonts
         if font_name.starts_with("Typewriter") && is_ligature(text) {
-            let mut base_classes = classes;
-            base_classes.extend(font_classes);
+            let base_classes = selected_classes();
 
             let mut parts = Vec::new();
             for ch in text.chars() {
@@ -1073,8 +1089,8 @@ pub fn static_svg(path_name: &str, options: &Options) -> Result<DomSpan, ParseEr
 /// Result of boldsymbol font selection
 #[derive(Debug)]
 struct FontData {
-    font_name: String,
-    font_class: String,
+    font_name: &'static str,
+    font_class: &'static str,
 }
 
 /// Determines which font to use for boldsymbol
@@ -1089,15 +1105,15 @@ fn bold_symbol(
             .is_some_and(|lookup| lookup.metrics.is_some())
     {
         Ok(FontData {
-            font_name: "Math-BoldItalic".to_owned(),
-            font_class: "boldsymbol".to_owned(),
+            font_name: "Math-BoldItalic",
+            font_class: "boldsymbol",
         })
     } else {
         // Some glyphs do not exist in Math-BoldItalic so we need to use
         // Main-Bold instead.
         Ok(FontData {
-            font_name: "Main-Bold".to_owned(),
-            font_class: "mathbf".to_owned(),
+            font_name: "Main-Bold",
+            font_class: "mathbf",
         })
     }
 }

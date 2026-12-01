@@ -4,6 +4,20 @@ use katex::types::{OutputFormat, ParseErrorKind};
 use katex::{KatexContext, Settings, StrictMode, StrictReturn, StrictSetting, render_to_string};
 
 #[test]
+fn explicit_font_hit_and_fallback_preserve_script_style_and_color() {
+    let ctx = KatexContext::default();
+    let settings = Settings::builder()
+        .output(OutputFormat::Html)
+        .strict(StrictSetting::Bool(true))
+        .build();
+    let markup = render_to_string(&ctx, r"x_{\color{blue}\mathbb{Ax}}", &settings).unwrap();
+    assert!(markup.contains(r#"<span class="mord mathbb mtight" style="color:blue;">A</span>"#));
+    assert!(
+        markup.contains(r#"<span class="mord mathnormal mtight" style="color:blue;">x</span>"#)
+    );
+}
+
+#[test]
 fn strict_missing_metrics_applies_when_building_html_not_mathml() {
     let ctx = KatexContext::default();
     let settings = Settings::builder()
