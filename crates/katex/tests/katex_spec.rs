@@ -1666,6 +1666,31 @@ fn a_sqrt_html_builder() {
 }
 
 #[test]
+fn generated_attribute_order() {
+    let settings = Settings::builder().trust(TrustSetting::Bool(true)).build();
+    // #46: compare the emitted bytes, not HTML normalized by a DOM parser.
+    let aligned = r"\begin{aligned}a &= b+c \\ x &= \frac{1}{2}\end{aligned}";
+    let math = render_to_string(default_ctx(), aligned, &settings).unwrap();
+    assert!(math.contains(r#"<mtable columnalign="right left" columnspacing="0em" rowspacing="#));
+
+    let expr = r"\htmlData{i=9,h=8,g=7,f=6,e=5,d=4,c=3,b=2,a=1}{\sqrt3}";
+    let html = render_to_string(default_ctx(), expr, &settings).unwrap();
+    assert!(html.contains(
+        r#"data-a="1" data-b="2" data-c="3" data-d="4" data-e="5" data-f="6" data-g="7" data-h="8" data-i="9""#
+    ));
+    let svg = html
+        .split_once("<svg ")
+        .unwrap()
+        .1
+        .split('>')
+        .next()
+        .unwrap();
+    assert!(svg.starts_with(r#"xmlns="http://www.w3.org/2000/svg" height="#));
+    assert!(svg.contains(r#" preserveAspectRatio="xMinYMin slice" viewBox="#));
+    assert!(svg.ends_with(r#" width="400em""#));
+}
+
+#[test]
 fn a_tex_compliant_parser() {
     it("should work", || {
         expect!(r"\frac 2 3").to_parse(&strict_settings())

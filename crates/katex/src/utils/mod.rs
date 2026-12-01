@@ -5,6 +5,40 @@
 use core::fmt;
 use core::slice;
 
+use crate::namespace::KeyMap;
+
+/// Present attributes in lexical name order at the output boundary, keeping
+/// the public maps (and their lookup behavior) unchanged. Only borrow the
+/// strings; ordinary HTML, SVG and MathML elements fit in the stack buffer.
+pub(crate) fn with_sorted_attributes<R, F>(attributes: &KeyMap<String, String>, visit: F) -> R
+where
+    F: FnOnce(&[(&String, &String)]) -> R,
+{
+    let mut pairs = attributes.iter();
+    let Some(first) = pairs.next() else {
+        return visit(&[]);
+    };
+    let len = attributes.len();
+    if len == 1 {
+        return visit(slice::from_ref(&first));
+    }
+
+    let mut inline;
+    let mut heap;
+    let sorted = if len <= 8 {
+        inline = [first; 8];
+        for (slot, pair) in inline[1..len].iter_mut().zip(pairs) {
+            *slot = pair;
+        }
+        &mut inline[..len]
+    } else {
+        heap = attributes.iter().collect::<Vec<_>>();
+        heap.as_mut_slice()
+    };
+    sorted.sort_unstable_by_key(|&(key, _)| key);
+    visit(sorted)
+}
+
 /// Converts a camelCase string to hyphen-case.
 ///
 /// This function is useful for converting CSS class names or identifiers

@@ -10,7 +10,7 @@ use crate::ParseError;
 use crate::dom_tree::create_class;
 use crate::tree::{DocumentFragment, VirtualNode};
 use crate::units::make_em;
-use crate::utils::escape_into;
+use crate::utils::{escape_into, with_sorted_attributes};
 #[cfg(feature = "wasm")]
 use crate::web_context::WebContext;
 use crate::{namespace::KeyMap, types::ClassList, types::CssStyle};
@@ -265,11 +265,14 @@ impl VirtualNode for MathNode {
             map_fmt(fmt.write_char('"'))?;
         }
 
-        for (key, value) in &self.attributes {
-            map_fmt(write!(fmt, " {key}=\""))?;
-            map_fmt(escape_into(fmt, value))?;
-            map_fmt(fmt.write_char('"'))?;
-        }
+        with_sorted_attributes(&self.attributes, |pairs| {
+            for &(key, value) in pairs {
+                write!(fmt, " {key}=\"")?;
+                escape_into(fmt, value)?;
+                fmt.write_char('"')?;
+            }
+            fmt::Result::Ok(())
+        })?;
 
         map_fmt(fmt.write_char('>'))?;
 
@@ -288,9 +291,11 @@ impl VirtualNode for MathNode {
         let element = create_element(ctx, self.node_type.as_ref());
 
         // Set attributes
-        for (key, value) in &self.attributes {
-            set_attribute(&element, key, value);
-        }
+        with_sorted_attributes(&self.attributes, |pairs| {
+            for &(key, value) in pairs {
+                set_attribute(&element, key, value);
+            }
+        });
 
         // Set classes
         if !self.classes.is_empty() {

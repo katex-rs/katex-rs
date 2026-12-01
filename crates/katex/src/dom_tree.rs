@@ -26,7 +26,7 @@ use crate::types::ClassList;
 use crate::types::{CssProperty, CssStyle};
 use crate::unicode::script_from_codepoint;
 use crate::units::make_em;
-use crate::utils::escape_into;
+use crate::utils::{escape_into, with_sorted_attributes};
 
 const EMPTY_CLASS_LIST: ClassList = ClassList::Empty;
 
@@ -1109,33 +1109,37 @@ fn node_attributes_to_markup<W: fmt::Write>(
     writer: &mut W,
     attributes: &KeyMap<String, String>,
 ) -> Result<(), ParseError> {
-    for (attr, value) in attributes {
-        if !attr.is_empty() {
-            if attr.contains(|c: char| {
-                c.is_whitespace() || "\"'>/=".contains(c) || ('\x00'..='\x1f').contains(&c)
-            }) {
-                return Err(ParseErrorKind::InvalidAttributeName { attr: attr.clone() }.into());
+    with_sorted_attributes(attributes, |pairs| {
+        for &(attr, value) in pairs {
+            if !attr.is_empty() {
+                if attr.contains(|c: char| {
+                    c.is_whitespace() || "\"'>/=".contains(c) || ('\x00'..='\x1f').contains(&c)
+                }) {
+                    return Err(ParseErrorKind::InvalidAttributeName { attr: attr.clone() }.into());
+                }
+                map_fmt(write!(writer, " {attr}=\""))?;
+                map_fmt(escape_into(writer, value))?;
+                map_fmt(writer.write_char('"'))?;
             }
-            map_fmt(write!(writer, " {attr}=\""))?;
-            map_fmt(escape_into(writer, value))?;
-            map_fmt(writer.write_char('"'))?;
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 #[cfg(feature = "wasm")]
 fn node_attributes_to_node(element: &web_sys::Element, attributes: &KeyMap<String, String>) {
-    for (attr, value) in attributes {
-        if !attr.is_empty() {
-            if attr.contains(|c: char| {
-                c.is_whitespace() || "\"'>/=".contains(c) || ('\x00'..='\x1f').contains(&c)
-            }) {
-                continue;
+    with_sorted_attributes(attributes, |pairs| {
+        for &(attr, value) in pairs {
+            if !attr.is_empty() {
+                if attr.contains(|c: char| {
+                    c.is_whitespace() || "\"'>/=".contains(c) || ('\x00'..='\x1f').contains(&c)
+                }) {
+                    continue;
+                }
+                set_attribute(element, attr, value);
             }
-            set_attribute(element, attr, value);
         }
-    }
+    });
 }
 
 impl VirtualNode for LineNode {
