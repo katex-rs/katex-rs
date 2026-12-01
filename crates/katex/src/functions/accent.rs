@@ -10,7 +10,7 @@ use crate::build_common::{
     self, VEC_SVG_DATA, VListChild, VListElem, VListParam, make_span, make_v_list, static_svg,
 };
 use crate::build_mathml::make_text;
-use crate::define_function::{FunctionDefSpec, FunctionPropSpec, normalize_argument};
+use crate::define_function::{FunctionDefSpec, FunctionPropSpec, normalize_argument_owned};
 use crate::dom_tree::HtmlDomNode;
 use crate::mathml_tree::{MathDomNode, MathNode, MathNodeType};
 use crate::options::Options;
@@ -81,8 +81,8 @@ pub fn define_accent(ctx: &mut KatexContext) {
             num_args: 1,
             ..Default::default()
         },
-        handler: Some(|context, args, _opt_args| {
-            let base = normalize_argument(&args[0]);
+        handler: Some(|context, mut args, _opt_args| {
+            let base = normalize_argument_owned(args.remove(0));
             let is_stretchy = !NON_STRETCHY_ACCENTS.contains(context.func_name);
             let is_shifty = !is_stretchy
                 || context.func_name == "\\widehat"
@@ -95,7 +95,7 @@ pub fn define_accent(ctx: &mut KatexContext) {
                 label: context.func_name.to_owned(),
                 is_stretchy: Some(is_stretchy),
                 is_shifty: Some(is_shifty),
-                base: base.clone(),
+                base,
             })))
         }),
         html_builder: Some(html_builder),
@@ -113,8 +113,8 @@ pub fn define_accent(ctx: &mut KatexContext) {
             arg_types: Some(vec![ArgType::Primitive]),
             ..Default::default()
         },
-        handler: Some(|context, args, _opt_args| {
-            let base = args[0].clone();
+        handler: Some(|context, mut args, _opt_args| {
+            let base = args.remove(0);
 
             // In math mode, switch to text mode for accents
             let mode = if context.parser.mode == Mode::Math {
