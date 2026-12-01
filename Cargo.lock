@@ -1606,7 +1606,7 @@ dependencies = [
 
 [[package]]
 name = "katex-rs"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bon",
  "btparse",
@@ -3455,7 +3455,7 @@ checksum = "9ab365ce29ba0232367502b2894556ae77a9c214d33dbf453fdba7f586905918"
 
 [[package]]
 name = "wasm-binding"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "console_error_panic_hook",
  "js-sys",
@@ -3632,7 +3632,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "axum",
  "camino",
