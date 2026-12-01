@@ -10,8 +10,8 @@ commands below.
 
 ```bash
 cd KaTeX
-npm install
-npm run test:perf
+corepack pnpm install --frozen-lockfile
+corepack pnpm run test:perf
 ```
 
 The upstream script uses [`benchmark.js`](https://benchmarkjs.com) and reports
@@ -24,7 +24,7 @@ cargo bench --bench perf
 ```
 
 The Criterion harness primes each case before measurement so the caches mirror
-production behaviour. Use Criterion’s reporting to track throughput changes over time and run targeted comparisons.
+production behaviour. Rust render benchmarks set `strict: "ignore"` so warning I/O is not timed; use the same setting for a direct JS comparison.
 
 Use `cargo bench --bench perf -- argument_parse` to compare short, nested
 and repeated arguments. The `argument_scan/stacked` benchmark isolates scanning
