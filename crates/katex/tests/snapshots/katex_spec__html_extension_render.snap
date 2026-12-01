@@ -16,7 +16,7 @@ expression: snapshot
                         skew: 0.02778,
                         width: 0.57153,
                         max_font_size: 1.0,
-                        classes: Owned(
+                        classes: Const(
                             [
                                 "mord",
                                 "mathnormal",
@@ -54,7 +54,7 @@ expression: snapshot
                         skew: 0.02778,
                         width: 0.57153,
                         max_font_size: 1.0,
-                        classes: Owned(
+                        classes: Const(
                             [
                                 "mord",
                                 "mathnormal",
@@ -93,7 +93,7 @@ expression: snapshot
                         skew: 0.02778,
                         width: 0.57153,
                         max_font_size: 1.0,
-                        classes: Owned(
+                        classes: Const(
                             [
                                 "mord",
                                 "mathnormal",
@@ -131,7 +131,7 @@ expression: snapshot
                         skew: 0.02778,
                         width: 0.57153,
                         max_font_size: 1.0,
-                        classes: Owned(
+                        classes: Const(
                             [
                                 "mord",
                                 "mathnormal",

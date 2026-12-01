@@ -13,7 +13,7 @@ expression: "&built"
             skew: 0.0,
             width: 0.52859,
             max_font_size: 1.0,
-            classes: Owned(
+            classes: Const(
                 [
                     "mord",
                     "mathnormal",
@@ -65,7 +65,7 @@ expression: "&built"
             skew: 0.0,
             width: 0.42917,
             max_font_size: 1.0,
-            classes: Owned(
+            classes: Const(
                 [
                     "mord",
                     "mathnormal",
@@ -173,7 +173,7 @@ expression: "&built"
             skew: 0.05556,
             width: 0.43276,
             max_font_size: 1.0,
-            classes: Owned(
+            classes: Const(
                 [
                     "mord",
                     "mathnormal",
@@ -281,7 +281,7 @@ expression: "&built"
             skew: 0.16667,
             width: 0.52049,
             max_font_size: 1.0,
-            classes: Owned(
+            classes: Const(
                 [
                     "mord",
                     "mathnormal",
@@ -389,7 +389,7 @@ expression: "&built"
             skew: 0.05556,
             width: 0.46563,
             max_font_size: 1.0,
-            classes: Owned(
+            classes: Const(
                 [
                     "mord",
                     "mathnormal",
@@ -461,7 +461,7 @@ expression: "&built"
             skew: 0.16667,
             width: 0.48959,
             max_font_size: 1.0,
-            classes: Owned(
+            classes: Const(
                 [
                     "mord",
                     "mathnormal",
