@@ -5147,6 +5147,18 @@ fn the_mathchoice_function() {
     let cmd = r"\sum_{k = 0}^{\infty} x^k";
 
     it(
+        "should keep display style across an explicit font size",
+        || {
+            let settings = Settings::builder().display_mode(true).build();
+            let html =
+                render_to_string(default_ctx(), r"{\Large\mathchoice{D}{T}{S}{Q}}", &settings)?;
+            assert!(html.contains("<mi>D</mi>"));
+            assert!(html.contains(">D</span>"));
+            Ok(())
+        },
+    );
+
+    it(
         "should render as if there is nothing other in display math",
         || {
             expect!(&format!(

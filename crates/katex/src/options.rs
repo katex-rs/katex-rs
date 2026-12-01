@@ -13,7 +13,6 @@ use crate::{
 use alloc::borrow::Cow;
 use bon::bon;
 use core::cmp;
-use core::ptr;
 use strum::EnumString;
 
 /// Font weight options
@@ -196,7 +195,9 @@ impl Options {
     /// style`, returns `self`.
     #[must_use]
     pub fn having_style(&self, style: &'static Style) -> Self {
-        if ptr::eq(self.style, style) {
+        // KaTeX has one object per style. Rust may materialize the same
+        // style constant at different addresses; its id is the identity.
+        if self.style.id == style.id {
             self.clone()
         } else {
             let size = size_at_style(self.text_size, style);
@@ -227,7 +228,7 @@ impl Options {
             self.clone()
         } else {
             let mut new_options = self.clone();
-            new_options.style = TEXT;
+            new_options.style = self.style.text();
             new_options.size = size;
             new_options.text_size = size;
             new_options.size_multiplier = SIZE_MULTIPLIERS[size - 1];
@@ -405,6 +406,25 @@ mod tests {
 
         // Test with scriptscript style (size = 3)
         assert_eq!(size_at_style(6, SCRIPTSCRIPT), 1);
+    }
+
+    #[test]
+    fn reapplying_style_preserves_base_size_override() {
+        static DISPLAY_COPY: Style = Style::new(0, 0, false);
+        // A brace can reset a tiny body to base display style while retaining
+        // text_size = 1 for its scripts. A nested display fraction must not
+        // shrink the body again when requesting the same style.
+        let body = Options::default()
+            .having_size(1)
+            .having_base_style(Some(DISPLAY));
+        assert_eq!(body.size, Options::BASESIZE);
+        assert_eq!(body.having_style(&DISPLAY_COPY), body);
+    }
+
+    #[test]
+    fn explicit_size_preserves_cramped_style() {
+        let script = Options::default().having_style(SCRIPT.cramp());
+        assert_eq!(script.having_size(8).style, TEXT.cramp());
     }
 
     #[test]
