@@ -285,8 +285,8 @@ pub fn make_v_list(params: VListParam, _options: &Options) -> Result<DomSpan, Pa
         }
     }
     pstrut_size += 2.0; // Add buffer for safety
-    let mut pstrut = make_span("pstrut", vec![], None, None);
-    pstrut.style.insert_em(CssProperty::Height, pstrut_size);
+    let mut pstrut_style = CssStyle::default();
+    pstrut_style.insert_em(CssProperty::Height, pstrut_size);
 
     // Process children and calculate positioning
     let mut real_children = Vec::with_capacity(element_count);
@@ -308,12 +308,14 @@ pub fn make_v_list(params: VListParam, _options: &Options) -> Result<DomSpan, Pa
                 let elem_depth = elem.depth();
 
                 // Create wrapper span with pstrut and element
-                let mut child_wrap = make_span(
-                    classes,
-                    vec![pstrut.clone().into(), elem],
-                    None,
-                    Some(style),
-                );
+                let strut_style = if real_children.len() + 1 == element_count {
+                    core::mem::take(&mut pstrut_style)
+                } else {
+                    pstrut_style.clone()
+                };
+                let pstrut = make_span("pstrut", vec![], None, Some(strut_style));
+                let mut child_wrap =
+                    make_span(classes, vec![pstrut.into(), elem], None, Some(style));
 
                 // Set top positioning for vertical alignment
                 child_wrap
