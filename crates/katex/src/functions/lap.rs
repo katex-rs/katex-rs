@@ -61,21 +61,16 @@ fn html_builder(
     };
 
     // Build the base group
-    let body = build_html::build_group(
-        ctx,
-        &lap_node.body,
-        options,
-        Some(&options.having_cramped_style()),
-    )?;
+    let body = build_html::build_group(ctx, &lap_node.body, options, None)?;
 
     // Create inner span
     let inner = if lap_node.alignment == LapAlignment::Center {
         // For clap, wrap the body in an intermediate span so CSS centering
         // works
-        let base = make_span(vec![], vec![body], Some(options), None);
+        let base = make_span(vec![], vec![body], None, None);
         make_span("katex-inner", vec![base.into()], Some(options), None)
     } else {
-        make_span("katex-inner", vec![body], Some(options), None)
+        make_span("katex-inner", vec![body], None, None)
     };
 
     // Create fix span
@@ -95,7 +90,7 @@ fn html_builder(
     strut
         .style
         .insert(CssProperty::Height, make_em(strut_height));
-    if lap_span.depth > 0.0 {
+    if lap_span.depth != 0.0 && !lap_span.depth.is_nan() {
         strut
             .style
             .insert(CssProperty::VerticalAlign, make_em(-lap_span.depth));
