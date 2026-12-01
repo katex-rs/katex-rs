@@ -101,63 +101,26 @@ fn wrap_ordgroup(mut nodes: Vec<ParseNode>, mode: Mode) -> ParseNode {
 }
 
 #[inline]
-fn parse_size_with_unit(s: &str) -> Option<(f64, String)> {
-    let mut chars = s.chars().peekable();
-
-    let mut sign = 1.0;
-    if let Some(&c) = chars.peek() {
-        if c == '+' {
-            chars.next();
-        } else if c == '-' {
-            sign = -1.0;
-            chars.next();
-        }
+fn parse_size_with_unit(s: &str) -> Option<(f64, &str)> {
+    let (sign, rest) = if let Some(rest) = s.strip_prefix('-') {
+        (-1.0, rest)
+    } else {
+        (1.0, s.strip_prefix('+').unwrap_or(s))
+    };
+    let rest = rest.trim_start_matches(' ');
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let mut end = digits;
+    if rest.as_bytes().get(end) == Some(&b'.') {
+        end += 1 + rest[end + 1..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
     }
-
-    while matches!(chars.peek(), Some(' ')) {
-        chars.next();
-    }
-
-    let mut number_str = String::new();
-    let mut saw_digit_before_dot = false;
-    while matches!(chars.peek(), Some(c) if c.is_ascii_digit()) {
-        saw_digit_before_dot = true;
-        number_str.push(chars.next()?);
-    }
-    if matches!(chars.peek(), Some('.')) {
-        number_str.push('.');
-        chars.next();
-        let mut digit_after_dot = false;
-        while matches!(chars.peek(), Some(c) if c.is_ascii_digit()) {
-            digit_after_dot = true;
-            number_str.push(chars.next()?);
-        }
-        if !saw_digit_before_dot && !digit_after_dot {
-            return None;
-        }
-    } else if !saw_digit_before_dot {
-        return None;
-    }
-
-    while matches!(chars.peek(), Some(' ')) {
-        chars.next();
-    }
-
-    let mut unit = String::new();
-    for _ in 0..2 {
-        if let Some(c) = chars.next() {
-            if c.is_ascii_lowercase() {
-                unit.push(c);
-            } else {
-                return None;
-            }
-        } else {
-            return None;
-        }
-    }
-
-    let number_val: f64 = number_str.parse().ok()?;
-    Some((sign * number_val, unit))
+    let number = rest[..end].parse::<f64>().ok()?;
+    let unit = rest[end..].trim_start_matches(' ').get(..2)?;
+    unit.bytes()
+        .all(|b| b.is_ascii_lowercase())
+        .then_some((sign * number, unit))
 }
 
 impl<'a> Parser<'a> {
@@ -1082,7 +1045,7 @@ impl<'a> Parser<'a> {
 
         let data = MeasurementOwned {
             number: matched.0,
-            unit: matched.1,
+            unit: matched.1.to_owned(),
         };
 
         if !valid_unit(&data) {

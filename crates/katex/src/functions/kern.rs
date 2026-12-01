@@ -30,7 +30,8 @@ pub fn define_kern(ctx: &mut KatexContext) {
             |context, args: Vec<ParseNode>, _opt_args: Vec<Option<ParseNode>>| {
                 // Extract the size argument
                 let size_arg = args
-                    .first()
+                    .into_iter()
+                    .next()
                     .ok_or_else(|| ParseError::new(ParseErrorKind::ExpectedSizeArgument))?;
                 let AnyParseNode::Size(size_node) = size_arg else {
                     return Err(ParseError::new(ParseErrorKind::ExpectedSizeArgument));
@@ -68,7 +69,7 @@ pub fn define_kern(ctx: &mut KatexContext) {
                 Ok(ParseNode::Kern(ParseNodeKern {
                     mode: context.parser.mode,
                     loc: context.loc(),
-                    dimension: size_node.value.clone(),
+                    dimension: size_node.value,
                 }))
             },
         ),
