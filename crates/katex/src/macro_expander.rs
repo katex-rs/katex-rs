@@ -17,6 +17,15 @@ use crate::macros::{
 /// Map of macro definitions.
 pub type MacroMap = KeyMap<String, MacroDefinition>;
 
+fn unexpected_end(token: &Token, expected: &str) -> ParseError {
+    ParseError::with_token(
+        ParseErrorKind::UnexpectedEndOfMacroArgument {
+            expected: expected.to_owned(),
+        },
+        token,
+    )
+}
+
 /// Commands that act like macros but aren't defined as a macro, function, or
 /// symbol
 pub const IMPLICIT_COMMANDS: phf::Set<&str> = phf::phf_set! {
@@ -99,59 +108,95 @@ impl<'a> MacroExpander<'a> {
     /// range, or None for missing optional arg
     pub fn scan_argument(&mut self, is_optional: bool) -> Result<Option<Token>, ParseError> {
         self.consume_spaces()?;
-        let (start, end, tokens) = if is_optional {
-            if self.future_ref()?.text != "[" {
-                return Ok(None);
-            }
-            let start = self.pop_token()?;
-            let arg = self.read_argument(Some(&["]".to_owned()]))?;
-            (start, arg.end, arg.tokens)
-        } else {
-            if let Some(range) = self.scan_stacked_group() {
-                return Ok(Some(range));
-            }
-            let arg = self.read_argument(None)?;
-            (arg.start, arg.end, arg.tokens)
-        };
-
-        self.push_token(Token::new("EOF", end.loc.clone()));
-        self.push_tokens(tokens);
+        if !is_optional {
+            return self.scan_required().map(Some);
+        }
+        if self.future_ref()?.text != "[" {
+            return Ok(None);
+        }
+        let start = self.pop_token()?;
+        let arg = self.read_argument(Some(&["]".to_owned()]))?;
+        self.push_token(Token::new("EOF", arg.end.loc.clone()));
+        self.push_tokens(arg.tokens);
         Ok(Some(Token::new(
             "",
-            SourceLocation::range(start.loc, end.loc),
+            SourceLocation::range(start.loc, arg.end.loc),
         )))
     }
 
-    /// A nested argument is often already buffered on the reverse-order stack.
-    /// Replacing its braces with an EOF marker isolates the body in place. An
-    /// incomplete group, including one crossing an earlier argument's EOF, is
-    /// left untouched for the normal reader (which can also lex more input).
-    fn scan_stacked_group(&mut self) -> Option<Token> {
-        let (open, rest) = self.stack.split_last()?;
-        if open.text != "{" {
-            return None;
+    /// Isolate an undelimited argument on the stack. If the matching brace is
+    /// buffered, neither its body nor the sibling tokens below it move. If
+    /// the group extends into the lexer, the entire stack is its prefix: use
+    /// that allocation to collect the rest, then reverse to normal stack order.
+    fn scan_required(&mut self) -> Result<Token, ParseError> {
+        let first = self.pop_token()?;
+        match first.text.as_str() {
+            "{" => {}
+            "}" => {
+                return Err(ParseError::with_token(
+                    ParseErrorKind::ExtraCloseBrace,
+                    &first,
+                ));
+            }
+            "EOF" => return Err(unexpected_end(&first, "}")),
+            _ => {
+                let range = Token::new("", first.loc.clone());
+                self.push_token(Token::new("EOF", first.loc.clone()));
+                self.push_token(first);
+                return Ok(range);
+            }
         }
         let mut depth = 1usize;
-        let close = rest.iter().rposition(|token| match token.text.as_str() {
-            "{" => {
-                depth += 1;
-                false
+        for i in (0..self.stack.len()).rev() {
+            let t = &mut self.stack[i];
+            match t.text.as_str() {
+                "{" => depth += 1,
+                "}" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let range = Token::new("", SourceLocation::range(first.loc, t.loc.clone()));
+                        *t = Token::new("EOF", t.loc.take());
+                        return Ok(range);
+                    }
+                }
+                "EOF" => {
+                    let error = unexpected_end(t, "}");
+                    self.stack.truncate(i);
+                    return Err(error);
+                }
+                _ => {}
             }
-            "}" => {
-                depth -= 1;
-                depth == 0
-            }
-            "EOF" => true,
-            _ => false,
-        })?;
-        if depth != 0 {
-            return None; // An EOF marker, not the matching brace.
         }
-        let start = self.stack.pop()?;
-        let end = &mut self.stack[close];
-        let loc = SourceLocation::range(start.loc, end.loc.clone());
-        *end = Token::new("EOF", end.loc.take());
-        Some(Token::new("", loc))
+
+        self.stack.reverse();
+        loop {
+            let token = match self.lexer.lex() {
+                Ok(token) => token,
+                Err(error) => {
+                    self.stack.clear();
+                    return Err(error);
+                }
+            };
+            match token.text.as_str() {
+                "{" => depth += 1,
+                "}" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let range =
+                            Token::new("", SourceLocation::range(first.loc, token.loc.clone()));
+                        self.push_token(Token::new("EOF", token.loc));
+                        self.stack.reverse();
+                        return Ok(range);
+                    }
+                }
+                "EOF" => {
+                    self.stack.clear();
+                    return Err(unexpected_end(&token, "}"));
+                }
+                _ => {}
+            }
+            self.stack.push(token);
+        }
     }
 
     /// Read one argument with the stream already positioned at its start.
@@ -176,12 +221,7 @@ impl<'a> MacroExpander<'a> {
                 "}" => depth -= 1,
                 "EOF" => {
                     let expected = delims.map_or("}", |d| d[matched].as_str());
-                    return Err(ParseError::with_token(
-                        ParseErrorKind::UnexpectedEndOfMacroArgument {
-                            expected: expected.to_owned(),
-                        },
-                        &token,
-                    ));
+                    return Err(unexpected_end(&token, expected));
                 }
                 _ => {}
             }
@@ -265,9 +305,13 @@ impl<'a> MacroExpander<'a> {
         Ok(())
     }
 
-    /// Expand the next token only once if possible
-    fn expand_once_internal(&mut self, expandable_only: bool) -> Result<Option<isize>, ParseError> {
-        let top_token = self.pop_token()?;
+    /// Expand a token already removed from the stack. If it is literal, the
+    /// caller still owns it and can return it without a push/pop round trip.
+    fn try_expand(
+        &mut self,
+        top_token: &Token,
+        expandable_only: bool,
+    ) -> Result<Option<isize>, ParseError> {
         let name = top_token.text.as_str();
         let expansion = if top_token.noexpand == Some(true) {
             None
@@ -287,10 +331,9 @@ impl<'a> MacroExpander<'a> {
                         ParseErrorKind::UndefinedControlSequence {
                             name: name.to_owned(),
                         },
-                        &top_token,
+                        top_token,
                     ));
                 }
-                self.push_token(top_token);
                 return Ok(None);
             }
         };
@@ -389,11 +432,8 @@ impl<'a> MacroExpander<'a> {
         let old_len = self.stack.len();
         self.push_tokens(tokens);
         while self.stack.len() > old_len {
-            if self.expand_once_internal(true)?.is_none() {
-                let mut token = self
-                    .stack
-                    .pop()
-                    .ok_or_else(|| ParseError::new(ParseErrorKind::MacroStackUnexpectedlyEmpty))?;
+            let mut token = self.pop_token()?;
+            if self.try_expand(&token, true)?.is_none() {
                 if token.treat_as_relax == Some(true) {
                     // the expansion of \noexpand is the token itself
                     token.noexpand = Some(false);
@@ -520,21 +560,23 @@ impl<'a> MacroContextInterface<'a> for MacroExpander<'a> {
     }
 
     fn expand_once(&mut self, expandable_only: Option<bool>) -> Result<Option<isize>, ParseError> {
-        self.expand_once_internal(expandable_only.unwrap_or(false))
+        let token = self.pop_token()?;
+        let count = self.try_expand(&token, expandable_only.unwrap_or(false))?;
+        if count.is_none() {
+            self.push_token(token);
+        }
+        Ok(count)
     }
 
     fn expand_after_future(&mut self) -> Result<Token, ParseError> {
-        self.expand_once_internal(false)?;
+        self.expand_once(None)?;
         self.future_mut()
     }
 
     fn expand_next_token(&mut self) -> Result<Token, ParseError> {
         loop {
-            if self.expand_once_internal(false)?.is_none() {
-                let mut token = self
-                    .stack
-                    .pop()
-                    .ok_or_else(|| ParseError::new(ParseErrorKind::MacroStackUnexpectedlyEmpty))?;
+            let mut token = self.pop_token()?;
+            if self.try_expand(&token, false)?.is_none() {
                 if token.treat_as_relax == Some(true) {
                     token.set_text("\\relax");
                 }

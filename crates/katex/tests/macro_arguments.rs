@@ -60,6 +60,35 @@ fn partial_stack_groups_continue_in_the_lexer_but_not_past_an_argument_end() {
 }
 
 #[test]
+fn partially_buffered_nested_group_ends_before_the_next_lexer_token() {
+    let ctx = KatexContext::default();
+    let settings = Settings::default();
+    let mut g = MacroExpander::new("b}c}z", &settings, Mode::Math, &ctx);
+    for text in ["a", "{", "{"] {
+        g.push_token(Token::new(text, None));
+    }
+    g.scan_argument(false).unwrap();
+    g.scan_argument(false).unwrap();
+    for expected in ["a", "b", "EOF", "c", "EOF", "z"] {
+        assert_eq!(g.pop_token().unwrap().text, expected);
+    }
+}
+
+#[test]
+fn lexer_error_discards_only_the_unfinished_argument() {
+    let ctx = KatexContext::default();
+    let settings = Settings::default();
+    let mut g = MacroExpander::new("{ab\u{7}z", &settings, Mode::Math, &ctx);
+    let error = g.scan_argument(false).unwrap_err();
+    assert!(matches!(
+        *error.kind,
+        ParseErrorKind::UnexpectedCharacter { .. }
+    ));
+    assert_eq!(error.position(), Some(3));
+    assert_eq!(g.pop_token().unwrap().text, "z");
+}
+
+#[test]
 fn substitutions_preserve_order_and_ignore_hashes_inside_the_arguments() {
     let ctx = KatexContext::default();
     let settings = Settings::builder().output(OutputFormat::Html).build();
