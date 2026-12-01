@@ -504,6 +504,7 @@ pub fn build_group(
     group: &AnyParseNode,
     options: &Options,
 ) -> Result<MathDomNode, ParseError> {
+    let _level = crate::nesting::Nesting::group()?;
     let group_type = group.discriminant();
     ctx.mathml_group_builders.get(&group_type).map_or_else(
         || {

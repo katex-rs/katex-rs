@@ -2,6 +2,9 @@
 //!
 //! This is a Rust port of the KaTeX JavaScript library, providing
 //! fast LaTeX math rendering capabilities.
+//!
+//! Parsing and rendering return [`types::ParseErrorKind::NestingLimitExceeded`]
+//! when a formula exceeds the supported depth; see [`Settings::throw_on_error`].
 #![warn(missing_docs)]
 #![warn(clippy::print_stdout)]
 #![warn(clippy::print_stderr)]
@@ -27,6 +30,7 @@ pub mod lexer;
 pub mod macro_expander;
 pub mod macros;
 pub mod mathml_tree;
+mod nesting;
 pub mod options;
 /// Utilities for working with parse trees and converting them to ParseNode
 pub mod parse_tree;

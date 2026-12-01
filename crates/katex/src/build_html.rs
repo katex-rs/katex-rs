@@ -922,6 +922,7 @@ pub fn build_group(
     base_options: Option<&Options>,
 ) -> Result<HtmlDomNode, ParseError> {
     // Get the group type string to lookup the builder
+    let _level = crate::nesting::Nesting::group()?;
     let group_type = group.discriminant();
 
     // Try to find a group builder for this type

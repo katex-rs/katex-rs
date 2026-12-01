@@ -102,6 +102,9 @@ impl From<ParseErrorKind> for ParseError {
 #[allow(missing_docs)]
 #[derive(Debug, Error)]
 pub enum ParseErrorKind {
+    /// A recursive parse, build, or serialization exceeded its supported depth.
+    #[error("Maximum nesting depth ({limit}) exceeded")]
+    NestingLimitExceeded { limit: usize },
     #[error(r"Invalid \arraystretch: {stretch}")]
     InvalidArrayStretch { stretch: String },
     #[error("{{{env}}} can be used only in display mode.")]

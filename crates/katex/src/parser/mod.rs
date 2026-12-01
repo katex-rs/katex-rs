@@ -1,6 +1,7 @@
 use alloc::borrow::Cow;
 use core::iter;
 
+use crate::nesting::{MAX_GROUP_DEPTH, Nesting};
 use crate::parser::parse_node::ParseNodeTextOrd;
 use crate::types::{SourceRangeRef as _, TokenText};
 use crate::unicode::unicode_sup_or_sub::U_SUBS_AND_SUPS;
@@ -521,6 +522,7 @@ impl<'a> Parser<'a> {
         break_on_infix: bool,
         break_on_token_text: Option<&BreakToken>,
     ) -> Result<Vec<ParseNode>, ParseError> {
+        let _level = Nesting::group()?;
         let mut body: Vec<ParseNode> = Vec::new();
 
         // Keep adding atoms to the body until we can't parse any more atoms
@@ -1338,6 +1340,9 @@ impl<'a> Parser<'a> {
         let Some(func_data) = self.ctx.functions.get(func_name) else {
             return Ok(None);
         };
+        // A prefix handler or a primitive argument can re-enter parse_function
+        // directly, without parsing another expression.
+        let _level = Nesting::group()?;
         self.consume();
 
         // Check if function is allowed in argument context
@@ -1554,7 +1559,16 @@ impl<'a> Parser<'a> {
 
         // Transform combining characters into accents
         if let Some(accent_chars) = matched {
-            for ch in accent_chars.chars() {
+            // Each combining mark creates another boxed AST level without
+            // recursing through parse_expression.
+            let remaining = Nesting::remaining_groups();
+            for (depth, ch) in accent_chars.chars().enumerate() {
+                if depth >= remaining {
+                    return Err(ParseErrorKind::NestingLimitExceeded {
+                        limit: MAX_GROUP_DEPTH,
+                    }
+                    .into());
+                }
                 if let Some(accent_mapping) = get_accent_mapping(ch) {
                     let command = if self.mode == Mode::Math {
                         accent_mapping.math.unwrap_or(accent_mapping.text)

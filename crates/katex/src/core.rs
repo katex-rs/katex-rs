@@ -1,7 +1,5 @@
 //! Core KaTeX functionality - main entry points and error handling
 
-#[cfg(feature = "wasm")]
-use crate::types::ParseErrorKind;
 use crate::{
     KatexContext,
     build_common::make_span,
@@ -10,7 +8,7 @@ use crate::{
     parse_tree::parse_tree,
     parser::parse_node::AnyParseNode,
     tree::VirtualNode as _,
-    types::{ParseError, Settings},
+    types::{ParseError, ParseErrorKind, Settings},
 };
 
 fn render_error(
@@ -18,7 +16,8 @@ fn render_error(
     expression: &str,
     settings: &Settings,
 ) -> Result<DomSpan, ParseError> {
-    if settings.throw_on_error {
+    if settings.throw_on_error || matches!(*error.kind, ParseErrorKind::NestingLimitExceeded { .. })
+    {
         return Err(error);
     }
 
@@ -48,27 +47,7 @@ pub fn render_to_string(
     expression: &str,
     settings: &Settings,
 ) -> Result<String, ParseError> {
-    let dom_tree = match parse_tree(ctx, expression, settings) {
-        Ok(tree) => match build_tree(ctx, &tree, expression, settings) {
-            Ok(dom) => Ok(dom),
-            Err(e) => {
-                if settings.throw_on_error {
-                    Err(e)
-                } else {
-                    Ok(render_error(e, expression, settings)?)
-                }
-            }
-        },
-        Err(e) => {
-            if settings.throw_on_error {
-                Err(e)
-            } else {
-                Ok(render_error(e, expression, settings)?)
-            }
-        }
-    }?;
-
-    dom_tree.to_markup()
+    render_to_dom_tree(ctx, expression, settings)?.to_markup()
 }
 
 /// Parse and build an expression, and place that expression in the DOM node
@@ -135,27 +114,9 @@ pub fn render_to_dom_tree(
     expression: &str,
     settings: &Settings,
 ) -> Result<DomSpan, ParseError> {
-    let dom_tree = match parse_tree(ctx, expression, settings) {
-        Ok(tree) => match build_tree(ctx, &tree, expression, settings) {
-            Ok(dom) => Ok(dom),
-            Err(e) => {
-                if settings.throw_on_error {
-                    Err(e)
-                } else {
-                    Ok(render_error(e, expression, settings)?)
-                }
-            }
-        },
-        Err(e) => {
-            if settings.throw_on_error {
-                Err(e)
-            } else {
-                Ok(render_error(e, expression, settings)?)
-            }
-        }
-    }?;
-
-    Ok(dom_tree)
+    parse_tree(ctx, expression, settings)
+        .and_then(|tree| build_tree(ctx, &tree, expression, settings))
+        .or_else(|error| render_error(error, expression, settings))
 }
 
 /// Render an expression to an HTML-only DOM tree
@@ -176,25 +137,7 @@ pub fn render_to_html_tree(
     expression: &str,
     settings: &Settings,
 ) -> Result<DomSpan, ParseError> {
-    let dom_tree = match parse_tree(ctx, expression, settings) {
-        Ok(tree) => match build_html_tree(ctx, &tree, expression, settings) {
-            Ok(dom) => Ok(dom),
-            Err(e) => {
-                if settings.throw_on_error {
-                    Err(e)
-                } else {
-                    Ok(render_error(e, expression, settings)?)
-                }
-            }
-        },
-        Err(e) => {
-            if settings.throw_on_error {
-                Err(e)
-            } else {
-                Ok(render_error(e, expression, settings)?)
-            }
-        }
-    }?;
-
-    Ok(dom_tree)
+    parse_tree(ctx, expression, settings)
+        .and_then(|tree| build_html_tree(ctx, &tree, expression, settings))
+        .or_else(|error| render_error(error, expression, settings))
 }

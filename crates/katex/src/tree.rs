@@ -129,6 +129,7 @@ impl<ChildType: VirtualNode> DocumentFragment<ChildType> {
 
 impl<ChildType: VirtualNode + Clone + 'static> VirtualNode for DocumentFragment<ChildType> {
     fn write_markup(&self, fmt: &mut fmt::Formatter<'_>) -> Result<(), ParseError> {
+        let _level = crate::nesting::Nesting::markup()?;
         for child in &self.children {
             child.write_markup(fmt)?;
         }

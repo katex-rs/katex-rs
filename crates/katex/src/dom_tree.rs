@@ -573,6 +573,7 @@ fn create_element_ns(ctx: &WebContext, ns: &str, name: &str) -> web_sys::Element
 /// Implement VirtualNode for `Span<T>`
 impl<T: VirtualNode> VirtualNode for Span<T> {
     fn write_markup(&self, fmt: &mut fmt::Formatter<'_>) -> Result<(), ParseError> {
+        let _level = crate::nesting::Nesting::markup()?;
         map_fmt(fmt.write_str("<span"))?;
         map_fmt(write_node_class(fmt, &self.classes))?;
         map_fmt(write_node_style(fmt, &self.style))?;
@@ -615,6 +616,7 @@ impl<T: VirtualNode> VirtualNode for Span<T> {
 /// Implement VirtualNode for Anchor
 impl VirtualNode for Anchor {
     fn write_markup(&self, fmt: &mut fmt::Formatter<'_>) -> Result<(), ParseError> {
+        let _level = crate::nesting::Nesting::markup()?;
         map_fmt(fmt.write_str("<a"))?;
         map_fmt(write_node_class(fmt, &self.classes))?;
         map_fmt(write_node_style(fmt, &self.style))?;

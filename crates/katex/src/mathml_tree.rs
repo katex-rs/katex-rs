@@ -249,6 +249,7 @@ impl MathNode {
 
 impl VirtualNode for MathNode {
     fn write_markup(&self, fmt: &mut fmt::Formatter<'_>) -> Result<(), ParseError> {
+        let _level = crate::nesting::Nesting::markup()?;
         map_fmt(write!(fmt, "<{}", self.node_type.as_ref()))?;
 
         if !self.classes.is_empty() {

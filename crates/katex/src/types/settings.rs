@@ -126,8 +126,11 @@ pub struct Settings {
     pub fleqn: bool,
     /// Whether parsing/rendering errors should throw exceptions.
     ///
-    /// When `true`, errors cause panics. When `false`, errors are rendered
-    /// as colored text in the output.
+    /// When `true`, expression errors are returned. When `false`, they are
+    /// rendered as colored text. A nesting-limit error is always returned:
+    /// parsing and building support 32 active expression/function or group
+    /// calls, and markup serialization supports 192 nested containers.
+    /// These fixed limits are independent of the macro expansion count.
     pub throw_on_error: bool,
     /// CSS color value used for rendering error messages.
     ///
