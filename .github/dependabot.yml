@@ -6,3 +6,13 @@ updates:
     interval: daily
     time: "08:00"
   open-pull-requests-limit: 10
+  groups:
+    wasm-bindings:
+      patterns:
+        - "wasm-bindgen*"
+        - "js-sys"
+        - "web-sys"
+- package-ecosystem: github-actions
+  directory: "/"
+  schedule:
+    interval: weekly
