@@ -97,9 +97,7 @@ cargo xtask extract-data
 
 ### Upstream behavior regression tests
 
-The submodule is pinned to `49904aa2b6c5d82ba0c5a1bc3a4d9b3353a1401c`
-(KaTeX 0.18.5, main as checked on 2026-09-05). The previous README named
-`785315c`, but the previous gitlink actually pointed to `049ed98c`.
+The submodule is pinned to KaTeX v0.19.1 (8000fbd4e29cca2c0cb1e88b745af3ed2f436b66).
 
 ```bash
 cargo test -p katex-rs --test upstream_spec
