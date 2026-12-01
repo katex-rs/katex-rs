@@ -34,9 +34,9 @@ bon = "3.10.3"
 rapidhash = "4.5.1"
 
 # WebAssembly support
-wasm-bindgen = { version = "0.2.128", optional = true }
-js-sys = { version = "0.3.105", optional = true }
-web-sys = { version = "0.3.105", features = ["Document", "DocumentFragment", "Node", "Element", "Window", "Text"], optional = true }
+wasm-bindgen = { version = "0.2.130", optional = true }
+js-sys = { version = "0.3.107", optional = true }
+web-sys = { version = "0.3.107", features = ["Document", "DocumentFragment", "Node", "Element", "Window", "Text"], optional = true }
 console_error_panic_hook = { version = "0.1.7", optional = true }
 
 [features]
@@ -62,7 +62,7 @@ phf_codegen = "0.14.0"
 [dev-dependencies]
 serde_json = "1.0.154"
 btparse = "0.2.0"
-wasm-bindgen-test = "0.3.78"
+wasm-bindgen-test = "0.3.80"
 serde = { version = "1.0.229", features = ["derive"] }
 yaml_serde = "0.10.7"
 regex = "1.13.2"
