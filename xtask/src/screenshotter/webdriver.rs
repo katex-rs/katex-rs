@@ -17,7 +17,7 @@ pub async fn start_webdriver(
     browser: BrowserKind,
 ) -> Result<(WebDriver, Option<Child>, String)> {
     if let Some(url) = &args.webdriver {
-        let driver = connect_webdriver(url, browser, args.headless).await?;
+        let driver = connect_webdriver(url, browser, args.headless, None).await?;
         return Ok((driver, None, url.clone()));
     }
 
@@ -37,14 +37,16 @@ pub async fn start_webdriver(
     let mut child = spawn_webdriver_process(binary, browser, port)?;
     let url = format!("http://127.0.0.1:{port}");
 
-    let driver = match connect_webdriver(&url, browser, args.headless).await {
-        Ok(driver) => driver,
-        Err(err) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(err);
-        }
-    };
+    let chrome_binary = std::env::var("CHROME_BIN").ok();
+    let driver =
+        match connect_webdriver(&url, browser, args.headless, chrome_binary.as_deref()).await {
+            Ok(driver) => driver,
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(err);
+            }
+        };
 
     Ok((driver, Some(child), url))
 }
@@ -68,31 +70,41 @@ fn spawn_webdriver_process(binary: &str, browser: BrowserKind, port: u16) -> Res
         .with_context(|| format!("failed to launch {binary}"))
 }
 
-async fn connect_webdriver(url: &str, browser: BrowserKind, headless: bool) -> Result<WebDriver> {
+fn chrome_capabilities(headless: bool, binary: Option<&str>) -> Result<Capabilities> {
+    let mut caps = DesiredCapabilities::chrome();
+    if let Some(binary) = binary.filter(|path| !path.is_empty()) {
+        caps.set_binary(binary).map_err(Report::from)?;
+    }
+    caps.set_no_sandbox().map_err(Report::from)?;
+    caps.set_disable_dev_shm_usage().map_err(Report::from)?;
+    caps.set_disable_gpu().map_err(Report::from)?;
+    if headless {
+        caps.add_arg("--headless=new").map_err(Report::from)?;
+    }
+    caps.add_arg(&format!(
+        "--window-size={},{}",
+        VIEWPORT_WIDTH, VIEWPORT_HEIGHT
+    ))
+    .map_err(Report::from)?;
+    caps.add_arg("--disable-infobars").map_err(Report::from)?;
+    caps.add_arg("--no-first-run").map_err(Report::from)?;
+    caps.add_arg("--no-default-browser-check")
+        .map_err(Report::from)?;
+    caps.add_arg("--force-device-scale-factor=1")
+        .map_err(Report::from)?;
+    caps.add_arg("--hide-scrollbars").map_err(Report::from)?;
+    caps.accept_insecure_certs(true).map_err(Report::from)?;
+    Ok(caps.into())
+}
+
+async fn connect_webdriver(
+    url: &str,
+    browser: BrowserKind,
+    headless: bool,
+    chrome_binary: Option<&str>,
+) -> Result<WebDriver> {
     let caps: Capabilities = match browser {
-        BrowserKind::Chrome => {
-            let mut caps = DesiredCapabilities::chrome();
-            caps.set_no_sandbox().map_err(Report::from)?;
-            caps.set_disable_dev_shm_usage().map_err(Report::from)?;
-            caps.set_disable_gpu().map_err(Report::from)?;
-            if headless {
-                caps.add_arg("--headless=new").map_err(Report::from)?;
-            }
-            caps.add_arg(&format!(
-                "--window-size={},{}",
-                VIEWPORT_WIDTH, VIEWPORT_HEIGHT
-            ))
-            .map_err(Report::from)?;
-            caps.add_arg("--disable-infobars").map_err(Report::from)?;
-            caps.add_arg("--no-first-run").map_err(Report::from)?;
-            caps.add_arg("--no-default-browser-check")
-                .map_err(Report::from)?;
-            caps.add_arg("--force-device-scale-factor=1")
-                .map_err(Report::from)?;
-            caps.add_arg("--hide-scrollbars").map_err(Report::from)?;
-            caps.accept_insecure_certs(true).map_err(Report::from)?;
-            caps.into()
-        }
+        BrowserKind::Chrome => chrome_capabilities(headless, chrome_binary)?,
         BrowserKind::Firefox => {
             let mut caps = DesiredCapabilities::firefox();
             if headless {
@@ -147,4 +159,19 @@ pub fn ensure_output_dirs(root: &camino::Utf8Path) -> Result<()> {
     create_dir_all(root.join(DIFF_DIR).as_std_path())?;
     create_dir_all(root.join(HTML_DIR).as_std_path())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chrome_binary_can_be_selected_without_overriding_driver_discovery() -> Result<()> {
+        let binary = "browser with spaces/chrome";
+        let configured = serde_json::to_value(chrome_capabilities(true, Some(binary))?)?;
+        assert_eq!(configured["goog:chromeOptions"]["binary"], binary);
+        let automatic = serde_json::to_value(chrome_capabilities(true, None)?)?;
+        assert!(automatic["goog:chromeOptions"].get("binary").is_none());
+        Ok(())
+    }
 }
