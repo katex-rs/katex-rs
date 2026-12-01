@@ -14,7 +14,6 @@ use katex::{
     types::{CssProperty, Mode, OutputFormat, Token},
 };
 use setup::*;
-use std::io::Read as _;
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -5518,26 +5517,24 @@ fn extending_katex_by_new_fonts_and_symbols() {
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn debugging_macros() {
-    use gag::BufferRedirect;
+fn debugging_macros() -> Result<(), Box<dyn std::error::Error>> {
+    const CHILD: &str = "KATEX_TEST_DEBUGGING_MACROS_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        get_parsed_strict(r"\message{stdout message}\errmessage{stderr message}")?;
+        return Ok(());
+    }
 
-    it("should print the argument using console.log", || {
-        let mut buf = BufferRedirect::stdout().unwrap();
-        expect!(r"\message{Hello, world}").to_parse(&strict_settings())?;
-        let mut output = String::new();
-        buf.read_to_string(&mut output).unwrap();
-        assert!(output.contains("Hello, world"));
-        Ok(())
-    });
-
-    it("should print the argument using console.error", || {
-        let mut buf = BufferRedirect::stderr().unwrap();
-        expect!(r"\errmessage{Hello, world}").to_parse(&strict_settings())?;
-        let mut output = String::new();
-        buf.read_to_string(&mut output).unwrap();
-        assert!(output.contains("Hello, world"));
-        Ok(())
-    });
+    // The harness can capture println! before it reaches an OS handle. Run
+    // only this case with capture disabled and inspect its two actual streams.
+    let output = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", "debugging_macros", "--nocapture"])
+        .env(CHILD, "1")
+        .output()?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("stdout message"));
+    assert!(stderr.contains("stderr message"), "{stderr}");
+    Ok(())
 }
 
 #[test]
