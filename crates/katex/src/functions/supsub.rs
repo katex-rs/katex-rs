@@ -320,33 +320,42 @@ fn mathml_builder(
         }
     }
 
-    let mut children = if let Some(base) = group.base.as_deref() {
-        let mut base_clone = base.clone();
-        match &mut base_clone {
-            AnyParseNode::Op(op_node) => match op_node {
-                ParseNodeOp::Symbol {
-                    parent_is_sup_sub, ..
+    let mut children =
+        Vec::with_capacity(1 + usize::from(group.sub.is_some()) + usize::from(group.sup.is_some()));
+    let base = if let Some(base) = group.base.as_deref() {
+        // Only operator builders inspect this parent flag. Ordinary bases,
+        // including entire nested groups, can be rendered by reference.
+        let adjusted;
+        let base = match base {
+            AnyParseNode::Op(op) => {
+                let mut op = op.clone();
+                match &mut op {
+                    ParseNodeOp::Symbol {
+                        parent_is_sup_sub, ..
+                    }
+                    | ParseNodeOp::Body {
+                        parent_is_sup_sub, ..
+                    } => *parent_is_sup_sub = true,
                 }
-                | ParseNodeOp::Body {
-                    parent_is_sup_sub, ..
-                } => {
-                    *parent_is_sup_sub = true;
-                }
-            },
-            AnyParseNode::OperatorName(op_name) => {
-                op_name.parent_is_sup_sub = true;
+                adjusted = AnyParseNode::Op(op);
+                &adjusted
             }
-            _ => {}
-        }
-        vec![build_mathml::build_group(ctx, &base_clone, options)?]
+            AnyParseNode::OperatorName(op) => {
+                let mut op = op.clone();
+                op.parent_is_sup_sub = true;
+                adjusted = AnyParseNode::OperatorName(op);
+                &adjusted
+            }
+            _ => base,
+        };
+        build_mathml::build_group(ctx, base, options)?
     } else {
-        vec![
-            MathNode::builder()
-                .node_type(MathNodeType::Mrow)
-                .build()
-                .into(),
-        ]
+        MathNode::builder()
+            .node_type(MathNodeType::Mrow)
+            .build()
+            .into()
     };
+    children.push(base);
 
     if let Some(sub) = &group.sub {
         children.push(build_mathml::build_group(ctx, sub, options)?);

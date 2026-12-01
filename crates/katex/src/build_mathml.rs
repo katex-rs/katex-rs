@@ -313,21 +313,8 @@ pub fn build_expression(
         return Ok(Vec::new());
     }
 
-    if expression.len() == 1 {
-        let mut group = build_group(ctx, &expression[0], options)?;
-        if let Some(math_node) = group.as_math_node_mut()
-            && is_ordgroup.unwrap_or(false)
-            && math_node.node_type == MathNodeType::Mo
-        {
-            // Suppress spacing on operators in ordgroups
-            math_node
-                .attributes
-                .insert("lspace".to_owned(), "0em".to_owned());
-            math_node
-                .attributes
-                .insert("rspace".to_owned(), "0em".to_owned());
-        }
-        return Ok(vec![group]);
+    if let [only] = expression {
+        return Ok(vec![build_single_group(ctx, only, options, is_ordgroup)?]);
     }
 
     // Use MathDomNodeEnum internally for better performance
@@ -414,6 +401,28 @@ pub fn build_expression(
     Ok(groups_enum)
 }
 
+fn build_single_group(
+    ctx: &KatexContext,
+    only: &AnyParseNode,
+    options: &Options,
+    is_ordgroup: Option<bool>,
+) -> Result<MathDomNode, ParseError> {
+    let mut group = build_group(ctx, only, options)?;
+    if let Some(math_node) = group.as_math_node_mut()
+        && is_ordgroup.unwrap_or(false)
+        && math_node.node_type == MathNodeType::Mo
+    {
+        // Suppress spacing on operators in ordgroups
+        math_node
+            .attributes
+            .insert("lspace".to_owned(), "0em".to_owned());
+        math_node
+            .attributes
+            .insert("rspace".to_owned(), "0em".to_owned());
+    }
+    Ok(group)
+}
+
 /// Builds a single MathML node from parse nodes, wrapped in mrow if multiple
 ///
 /// This function converts a sequence of parse nodes into a single MathML DOM
@@ -449,6 +458,9 @@ pub fn build_expression_row(
     options: &Options,
     is_ordgroup: Option<bool>,
 ) -> Result<MathDomNode, ParseError> {
+    if let [only] = expression {
+        return build_single_group(ctx, only, options, is_ordgroup);
+    }
     let body = build_expression(ctx, expression, options, is_ordgroup)?;
     Ok(make_row(body))
 }
