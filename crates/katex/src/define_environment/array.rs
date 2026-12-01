@@ -715,52 +715,55 @@ fn mathml_builder(
         }));
     };
 
-    let mut tbl = Vec::new();
-    let glue = MathNode::builder()
-        .node_type(MathNodeType::Mtd)
-        .classes("mtr-glue".into())
-        .build();
-    let tag = MathNode::builder()
-        .node_type(MathNodeType::Mtd)
-        .classes("mml-eqn-num".into())
-        .build();
-
-    for i in 0..array_node.body.len() {
-        let rw = &array_node.body[i];
-        let mut row = Vec::new();
-
-        for group in rw {
+    let tag_cell = |class: &'static str| {
+        MathNode::builder()
+            .node_type(MathNodeType::Mtd)
+            .classes(class.into())
+            .build()
+            .into()
+    };
+    let mut tbl = Vec::with_capacity(array_node.body.len());
+    for (i, groups) in array_node.body.iter().enumerate() {
+        let numbered = array_node
+            .tags
+            .as_ref()
+            .is_some_and(|tags| tags[i].is_true());
+        let left = array_node.leqno.unwrap_or(false);
+        let mut row = Vec::with_capacity(groups.len() + if numbered { 3 } else { 0 });
+        if numbered {
+            if left {
+                row.push(tag_cell("mml-eqn-num"));
+            }
+            row.push(tag_cell("mtr-glue"));
+        }
+        for group in groups {
             row.push(
                 MathNode::builder()
                     .node_type(MathNodeType::Mtd)
                     .children(vec![build_mathml::build_group(ctx, group, options)?])
-                    .build(),
+                    .build()
+                    .into(),
             );
         }
-
-        if let Some(tags) = &array_node.tags
-            && tags[i].is_true()
-        {
-            row.insert(0, glue.clone());
-            row.push(glue.clone());
-            if array_node.leqno.unwrap_or(false) {
-                row.insert(0, tag.clone());
-            } else {
-                row.push(tag.clone());
+        if numbered {
+            row.push(tag_cell("mtr-glue"));
+            if !left {
+                row.push(tag_cell("mml-eqn-num"));
             }
         }
 
         tbl.push(
             MathNode::builder()
                 .node_type(MathNodeType::Mtr)
-                .children(row.into_iter().map(MathDomNode::Math).collect())
-                .build(),
+                .children(row)
+                .build()
+                .into(),
         );
     }
 
     let mut table = MathNode::builder()
         .node_type(MathNodeType::Mtable)
-        .children(tbl.into_iter().map(MathDomNode::Math).collect())
+        .children(tbl)
         .build();
 
     // Set column alignment, row spacing, column spacing, and
