@@ -1,6 +1,5 @@
 ---
 source: crates/katex/tests/katex_spec.rs
-assertion_line: 3691
 expression: "format!(\"{:#?}\", parsed)"
 ---
 [
@@ -10,40 +9,31 @@ expression: "format!(\"{:#?}\", parsed)"
             loc: None,
             href: "ftp://x",
             body: [
-                OrdGroup(
-                    ParseNodeOrdGroup {
+                MathOrd(
+                    ParseNodeMathOrd {
                         mode: Math,
                         loc: None,
-                        body: [
-                            MathOrd(
-                                ParseNodeMathOrd {
-                                    mode: Math,
-                                    loc: None,
-                                    text: Owned(
-                                        "f",
-                                    ),
-                                },
-                            ),
-                            MathOrd(
-                                ParseNodeMathOrd {
-                                    mode: Math,
-                                    loc: None,
-                                    text: Owned(
-                                        "o",
-                                    ),
-                                },
-                            ),
-                            MathOrd(
-                                ParseNodeMathOrd {
-                                    mode: Math,
-                                    loc: None,
-                                    text: Owned(
-                                        "o",
-                                    ),
-                                },
-                            ),
-                        ],
-                        semisimple: None,
+                        text: Owned(
+                            "f",
+                        ),
+                    },
+                ),
+                MathOrd(
+                    ParseNodeMathOrd {
+                        mode: Math,
+                        loc: None,
+                        text: Owned(
+                            "o",
+                        ),
+                    },
+                ),
+                MathOrd(
+                    ParseNodeMathOrd {
+                        mode: Math,
+                        loc: None,
+                        text: Owned(
+                            "o",
+                        ),
                     },
                 ),
             ],

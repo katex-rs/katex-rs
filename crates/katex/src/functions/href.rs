@@ -3,10 +3,8 @@
 //! This module handles hyperlink functions in mathematical expressions,
 //! migrated from KaTeX's href.js.
 
-use crate::namespace::KeyMap;
-
 use crate::build_common::make_anchor;
-use crate::define_function::{FunctionDefSpec, FunctionPropSpec};
+use crate::define_function::{FunctionDefSpec, FunctionPropSpec, ord_argument_owned};
 use crate::dom_tree::HtmlDomNode;
 use crate::mathml_tree::{MathDomNode, MathNode, MathNodeType};
 use crate::options::Options;
@@ -28,9 +26,8 @@ pub fn define_href(ctx: &mut crate::KatexContext) {
             allowed_in_text: true,
             ..Default::default()
         },
-        handler: Some(|context, args, _opt_args| {
+        handler: Some(|context, mut args, _opt_args| {
             let url_node = &args[0];
-            let body = args[1].clone();
 
             // Extract URL from the url node
             let href = match url_node {
@@ -57,7 +54,7 @@ pub fn define_href(ctx: &mut crate::KatexContext) {
                 mode: context.parser.mode,
                 loc: context.loc(),
                 href,
-                body: vec![body],
+                body: ord_argument_owned(args.swap_remove(1)),
             }))
         }),
         html_builder: Some(html_builder),
@@ -154,11 +151,13 @@ fn html_builder(
         }));
     };
 
-    // Build the body content
-    let mut body_elements = Vec::new();
-    for child in &href_node.body {
-        body_elements.push(build_html::build_group(ctx, child, options, None)?);
-    }
+    let body_elements = build_html::build_expression(
+        ctx,
+        &href_node.body,
+        options,
+        build_html::GroupType::False,
+        (None, None),
+    )?;
 
     // Create anchor element
     Ok(make_anchor(&href_node.href, vec![], body_elements, options).into())
@@ -176,37 +175,11 @@ fn mathml_builder(
         }));
     };
 
-    // Build the body content
-    let mut body_elements = Vec::new();
-    for child in &href_node.body {
-        body_elements.push(build_mathml::build_group(ctx, child, options)?);
-    }
-
-    // If there's only one element and it's already a MathNode, use it directly
-    let math_node = if body_elements.len() == 1 {
-        match &body_elements[0] {
-            MathDomNode::Math(math) => math.clone(),
-            _ => MathNode::builder()
-                .node_type(MathNodeType::Mrow)
-                .children(body_elements)
-                .build(),
-        }
-    } else {
-        MathNode::builder()
-            .node_type(MathNodeType::Mrow)
-            .children(body_elements)
-            .build()
+    let body = build_mathml::build_expression_row(ctx, &href_node.body, options, None)?;
+    let mut math = match body {
+        MathDomNode::Math(node) => node,
+        other => MathNode::with_children(MathNodeType::Mrow, vec![other]),
     };
-
-    // Set href attribute
-    let mut attributes = KeyMap::default();
-    attributes.insert("href".to_owned(), href_node.href.clone());
-
-    Ok(MathDomNode::Math(
-        MathNode::builder()
-            .node_type(math_node.node_type)
-            .children(math_node.children)
-            .attributes(attributes)
-            .build(),
-    ))
+    math.set_attribute("href", &href_node.href);
+    Ok(MathDomNode::Math(math))
 }

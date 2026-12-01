@@ -3,26 +3,18 @@
 //! This module provides functions for building HTML DOM nodes from parse trees,
 //! migrated from the JavaScript buildHTML.js file.
 
+use crate::KatexContext;
 use crate::build_common::{make_span, push_combine_chars};
 use crate::dom_tree::{DomSpan, HtmlDomNode};
 use crate::options::Options;
 use crate::parser::parse_node::AnyParseNode;
-use crate::spacing_data::{SPACINGS, TIGHT_SPACINGS};
+use crate::spacing_data::{MeasurementStatic, SPACINGS, TIGHT_SPACINGS};
 use crate::types::ClassList;
 use crate::types::{CssProperty, ParseError, ParseErrorKind};
 use crate::units::make_em;
-use crate::{KatexContext, build_common};
 use alloc::borrow::Cow;
 use core::str::FromStr as _;
-use phf::phf_set;
 use strum::{EnumString, IntoDiscriminant as _};
-
-// Binary atoms (first class `mbin`) change into ordinary atoms (`mord`)
-// depending on their surroundings. See TeXbook pg. 442-446, Rules 5 and 6,
-// and the text before Rule 19.
-const BIN_LEFT_CANCELLER: phf::Set<&str> =
-    phf_set!("leftmost", "mbin", "mopen", "mrel", "mop", "mpunct");
-const BIN_RIGHT_CANCELLER: phf::Set<&str> = phf_set!("rightmost", "mrel", "mclose", "mpunct");
 
 /// DOM enum for atom classes
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumString)]
@@ -222,473 +214,150 @@ pub fn get_type_of_dom_tree(node: &HtmlDomNode, side: Option<Side>) -> Option<Do
     dom_type.ok()
 }
 
-fn container_ref_by_path<'a>(
-    nodes: &'a Vec<HtmlDomNode>,
-    path: &[usize],
-) -> Option<&'a Vec<HtmlDomNode>> {
-    if path.is_empty() {
-        return Some(nodes);
-    }
-
-    let (last, rest) = path.split_last()?;
-    let parent = container_ref_by_path(nodes, rest)?;
-    let node = parent.get(*last)?;
-    check_partial_group(node)
+// Only a preceding binary atom can be changed retroactively. Holding its
+// class list directly avoids searching from the root or relocating indices.
+#[derive(Default)]
+struct BinCursor<'a> {
+    pending: Option<&'a mut ClassList>,
+    cancels_next: bool,
 }
 
-fn container_mut_by_path<'a>(
-    nodes: &'a mut Vec<HtmlDomNode>,
-    path: &[usize],
-) -> Option<&'a mut Vec<HtmlDomNode>> {
-    if path.is_empty() {
-        return Some(nodes);
-    }
-
-    let (last, rest) = path.split_last()?;
-    let parent = container_mut_by_path(nodes, rest)?;
-    let node = parent.get_mut(*last)?;
-    check_partial_group_mut(node)
-}
-
-fn container_len(nodes: &Vec<HtmlDomNode>, path: &[usize]) -> Option<usize> {
-    container_ref_by_path(nodes, path).map(Vec::len)
-}
-
-fn node_ref_by_path<'a>(nodes: &'a Vec<HtmlDomNode>, path: &[usize]) -> Option<&'a HtmlDomNode> {
-    let (last, rest) = path.split_last()?;
-    let container = container_ref_by_path(nodes, rest)?;
-    container.get(*last)
-}
-
-fn node_mut_by_path<'a>(
-    nodes: &'a mut Vec<HtmlDomNode>,
-    path: &[usize],
-) -> Option<&'a mut HtmlDomNode> {
-    let (last, rest) = path.split_last()?;
-    let container = container_mut_by_path(nodes, rest)?;
-    container.get_mut(*last)
-}
-
-fn node_mut_in_slice<'a>(
-    slice: &'a mut [HtmlDomNode],
-    path: &[usize],
-) -> Option<&'a mut HtmlDomNode> {
-    let (first, rest) = path.split_first()?;
-    if rest.is_empty() {
-        slice.get_mut(*first)
-    } else {
-        let children = check_partial_group_mut(slice.get_mut(*first)?)?;
-        node_mut_by_path(children, rest)
-    }
-}
-
-fn node_mut_in_slice_zero_first<'a>(
-    slice: &'a mut [HtmlDomNode],
-    path: &[usize],
-) -> Option<&'a mut HtmlDomNode> {
-    let (_, rest) = path.split_first()?;
-    if rest.is_empty() {
-        slice.get_mut(0)
-    } else {
-        let children = check_partial_group_mut(slice.get_mut(0)?)?;
-        node_mut_by_path(children, rest)
-    }
-}
-
-fn two_nodes_mut_in_container<'a>(
-    container: &'a mut [HtmlDomNode],
-    left_path: &[usize],
-    right_path: &[usize],
-) -> Option<(&'a mut HtmlDomNode, &'a mut HtmlDomNode)> {
-    debug_assert!(!left_path.is_empty() && !right_path.is_empty());
-
-    if left_path[0] == right_path[0] {
-        let children = check_partial_group_mut(container.get_mut(left_path[0])?)?;
-        return two_nodes_mut_by_path(children, &left_path[1..], &right_path[1..]);
-    }
-
-    if left_path[0] < right_path[0] {
-        let split_at = right_path[0];
-        if split_at > container.len() {
-            return None;
-        }
-        let (left_slice, right_slice) = container.split_at_mut(split_at);
-        let left_node = node_mut_in_slice(left_slice, left_path)?;
-        let right_node = node_mut_in_slice_zero_first(right_slice, right_path)?;
-        Some((left_node, right_node))
-    } else {
-        let split_at = left_path[0];
-        if split_at > container.len() {
-            return None;
-        }
-        let (left_slice, right_slice) = container.split_at_mut(split_at);
-        let right_node = node_mut_in_slice_zero_first(right_slice, left_path)?;
-        let left_node = node_mut_in_slice(left_slice, right_path)?;
-        Some((right_node, left_node))
-    }
-}
-
-fn two_nodes_mut_by_path<'a>(
-    nodes: &'a mut Vec<HtmlDomNode>,
-    left: &[usize],
-    right: &[usize],
-) -> Option<(&'a mut HtmlDomNode, &'a mut HtmlDomNode)> {
-    debug_assert_ne!(left, right, "paths must reference distinct nodes");
-
-    let prefix_len = left
-        .iter()
-        .zip(right.iter())
-        .take_while(|(a, b)| a == b)
-        .count();
-
-    let container_path = &left[..prefix_len];
-    let container = container_mut_by_path(nodes, container_path)?;
-    two_nodes_mut_in_container(container, &left[prefix_len..], &right[prefix_len..])
-}
-
-fn insert_into_container<'a>(
-    nodes: &mut Vec<HtmlDomNode>,
-    parent_path: &'a [usize],
-    index: usize,
-    node: HtmlDomNode,
-) -> (&'a [usize], usize) {
-    if let Some(container) = container_mut_by_path(nodes, parent_path) {
-        let insert_index = index.min(container.len());
-        container.insert(insert_index, node);
-        (parent_path, insert_index)
-    } else {
-        let insert_index = index.min(nodes.len());
-        nodes.insert(insert_index, node);
-        (&[], insert_index)
-    }
-}
-
-fn seek_last_nonspace(node: &HtmlDomNode, path: &mut Vec<usize>) -> bool {
-    if let Some(children) = check_partial_group(node) {
-        for idx in (0..children.len()).rev() {
-            path.push(idx);
-            if seek_last_nonspace(&children[idx], path) {
-                return true;
+impl<'a> BinCursor<'a> {
+    fn atom(&mut self, classes: &'a mut ClassList, is_root: bool) {
+        if classes.contains("mspace") {
+            if is_root && classes.contains("katex-newline") {
+                self.pending = None;
+                self.cancels_next = true;
             }
-            path.pop();
-        }
-        false
-    } else {
-        !node.has_class("mspace")
-    }
-}
-
-fn find_prev_nonspace_path(nodes: &Vec<HtmlDomNode>, path: &mut Vec<usize>) -> bool {
-    while let Some(last) = path.pop() {
-        if let Some(container) = container_ref_by_path(nodes, path) {
-            for idx in (0..last).rev() {
-                path.push(idx);
-                if seek_last_nonspace(&container[idx], path) {
-                    return true;
-                }
-                path.pop();
-            }
-        }
-    }
-    false
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct NodePath(Vec<usize>);
-
-impl NodePath {
-    const fn new(path: Vec<usize>) -> Self {
-        Self(path)
-    }
-
-    #[inline]
-    fn as_slice(&self) -> &[usize] {
-        &self.0
-    }
-
-    fn adjust_for_insert(&mut self, parent_path: &[usize], index: usize) {
-        if self.0.len() < parent_path.len() + 1 {
             return;
         }
-        if &self.0[..parent_path.len()] == parent_path {
-            let slot = parent_path.len();
-            if self.0[slot] >= index {
-                self.0[slot] += 1;
-            }
-        }
-    }
-}
-
-enum PrevNodeState {
-    Dummy,
-    Owned(Box<HtmlDomNode>),
-    Located(NodePath),
-}
-
-struct PrevTracker {
-    state: PrevNodeState,
-}
-
-impl PrevTracker {
-    const fn new() -> Self {
-        Self {
-            state: PrevNodeState::Dummy,
-        }
-    }
-
-    fn with_prev_and_current<F>(
-        &mut self,
-        root: &mut Vec<HtmlDomNode>,
-        dummy_prev: &mut HtmlDomNode,
-        current_path: &[usize],
-        f: &F,
-    ) -> Result<Option<HtmlDomNode>, ParseError>
-    where
-        F: Fn(&mut HtmlDomNode, &mut HtmlDomNode) -> Result<Option<HtmlDomNode>, ParseError>,
-    {
-        match &mut self.state {
-            PrevNodeState::Dummy => {
-                let Some(current) = node_mut_by_path(root, current_path) else {
-                    return Ok(None);
-                };
-                f(current, dummy_prev)
-            }
-            PrevNodeState::Owned(node) => {
-                let Some(current) = node_mut_by_path(root, current_path) else {
-                    return Ok(None);
-                };
-                f(current, node)
-            }
-            PrevNodeState::Located(path) => {
-                // Insertions can shift an ancestor of the current node. Re-seek
-                // from the current path, reusing the previous path's allocation.
-                let mut prev_path = core::mem::take(&mut path.0);
-                prev_path.clear();
-                prev_path.extend_from_slice(current_path);
-                if find_prev_nonspace_path(root, &mut prev_path) {
-                    let prev_slice = prev_path.as_slice();
-                    let nodes = two_nodes_mut_by_path(root, current_path, prev_slice);
-                    self.state = PrevNodeState::Located(NodePath(prev_path));
-                    if let Some((current, prev)) = nodes {
-                        f(current, prev)
-                    } else {
-                        Ok(None)
-                    }
-                } else {
-                    self.state = PrevNodeState::Dummy;
-                    let Some(current) = node_mut_by_path(root, current_path) else {
-                        return Ok(None);
-                    };
-                    f(current, dummy_prev)
-                }
-            }
-        }
-    }
-
-    fn set_located(&mut self, path: &mut Vec<usize>) {
-        match &mut self.state {
-            PrevNodeState::Located(previous) => core::mem::swap(&mut previous.0, path),
-            _ => self.state = PrevNodeState::Located(NodePath::new(core::mem::take(path))),
-        }
-    }
-
-    fn set_owned_dummy(&mut self, node: HtmlDomNode) {
-        self.state = PrevNodeState::Owned(Box::new(node));
-    }
-
-    fn prev_path(&self) -> Option<&[usize]> {
-        match &self.state {
-            PrevNodeState::Located(path) => Some(path.as_slice()),
-            _ => None,
-        }
-    }
-
-    fn adjust_for_insert(&mut self, parent_path: &[usize], index: usize) {
-        if let PrevNodeState::Located(path) = &mut self.state {
-            path.adjust_for_insert(parent_path, index);
-        }
-    }
-
-    fn adjust_for_insert_self(&mut self, index: usize, slot: usize) {
-        if let PrevNodeState::Located(path) = &mut self.state
-            && path.0[slot] >= index
+        let kind = classes.first();
+        if let Some(prev) = self.pending.take()
+            && matches!(kind, Some("rightmost" | "mrel" | "mclose" | "mpunct"))
         {
-            path.0[slot] += 1;
+            set_ord(prev);
+        }
+        if kind == Some("mbin") && self.cancels_next {
+            set_ord(classes);
+            self.cancels_next = false;
+        } else {
+            self.cancels_next = matches!(
+                kind,
+                Some("leftmost" | "mbin" | "mopen" | "mrel" | "mop" | "mpunct")
+            );
+            if kind == Some("mbin") {
+                self.pending = Some(classes);
+            }
+        }
+    }
+
+    fn scan(&mut self, nodes: &'a mut [HtmlDomNode], is_root: bool) {
+        for node in nodes {
+            match node {
+                HtmlDomNode::Fragment(f) => self.scan(&mut f.children, is_root),
+                HtmlDomNode::Anchor(a) => self.scan(&mut a.children, is_root),
+                HtmlDomNode::DomSpan(s) => {
+                    if s.classes.contains("enclosing") {
+                        self.scan(&mut s.children, is_root);
+                    } else {
+                        self.atom(&mut s.classes, is_root);
+                    }
+                }
+                HtmlDomNode::Img(i) => self.atom(&mut i.classes, is_root),
+                HtmlDomNode::Symbol(s) => self.atom(&mut s.classes, is_root),
+                HtmlDomNode::MathML(_) | HtmlDomNode::SvgNode(_) => *self = Self::default(),
+            }
         }
     }
 }
 
-#[derive(Clone, Default)]
-struct TraverseFrame {
-    path: Vec<usize>,
-    index: usize,
-}
-
-fn adjust_frame_paths(frames: &mut [TraverseFrame], parent_path: &[usize], index: usize) {
-    for frame in frames.iter_mut() {
-        if frame.path == parent_path {
-            if frame.index >= index {
-                frame.index += 1;
-            }
-            continue;
-        }
-        if frame.path.len() < parent_path.len() + 1 {
-            continue;
-        }
-        if frame.path[..parent_path.len()] == parent_path[..] {
-            let slot = parent_path.len();
-            if frame.path[slot] >= index {
-                frame.path[slot] += 1;
-            }
-        }
+fn set_ord(classes: &mut ClassList) {
+    if let Some(first) = classes.get_mut(0) {
+        *first = Cow::Borrowed("mord");
     }
 }
 
-/// Traverse non-space nodes, calling callback with current and previous node
-fn traverse_non_space_nodes<F>(
-    ctx: &KatexContext,
-    root: &mut Vec<HtmlDomNode>,
-    callback: &F,
-    prev: &mut PrevTracker,
-    next: &mut Option<HtmlDomNode>,
-    dummy_prev: &mut HtmlDomNode,
+type GlueInsertion = (usize, &'static MeasurementStatic);
+
+struct GluePlan {
+    /// One list per partial-group container, in depth-first order.
+    containers: Vec<Vec<GlueInsertion>>,
+    prev_type: Option<DomType>,
+    /// The insertion cursor advances even over explicit spaces. The atom
+    /// type used to calculate spacing does not.
+    after: Option<(usize, usize)>,
     is_root: bool,
-) -> Result<(), ParseError>
-where
-    F: Fn(
-        &KatexContext,
-        &mut HtmlDomNode,
-        &mut HtmlDomNode,
-    ) -> Result<Option<HtmlDomNode>, ParseError>,
-{
-    let mut frames = vec![TraverseFrame::default()];
+}
 
-    let appended_next = next.take().is_some_and(|next_node| {
-        root.push(next_node);
-        true
-    });
-
-    let mut current_path = Vec::new();
-    while let Some(frame_index) = frames.len().checked_sub(1) {
-        let Some(len) = container_len(root, &frames[frame_index].path) else {
-            frames.pop();
-            if frames.is_empty() {
-                break;
+impl GluePlan {
+    fn visit(&mut self, node: &HtmlDomNode, container: usize, index: usize) {
+        if node.has_class("mspace") {
+            if self.is_root && node.has_class("katex-newline") {
+                self.prev_type = None;
             }
-            continue;
-        };
-        if frames[frame_index].index >= len {
-            frames.pop();
-            if frames.is_empty() {
-                break;
-            }
-            continue;
-        }
-
-        let current_index = frames[frame_index].index;
-        current_path.clear();
-        current_path.extend_from_slice(&frames[frame_index].path);
-        current_path.push(current_index);
-        let container_path_len = current_path.len().saturating_sub(1);
-
-        let is_partial_group = {
-            let Some(node_ref) = node_ref_by_path(root, &current_path) else {
-                frames[frame_index].index = current_index + 1;
-                continue;
-            };
-            check_partial_group(node_ref).is_some()
-        };
-
-        if is_partial_group {
-            frames[frame_index].index = current_index + 1;
-            frames.push(TraverseFrame {
-                path: core::mem::take(&mut current_path),
-                index: 0,
-            });
-            continue;
-        }
-
-        let nonspace = {
-            let Some(node_ref) = node_ref_by_path(root, &current_path) else {
-                frames[frame_index].index = current_index + 1;
-                continue;
-            };
-            !node_ref.has_class("mspace")
-        };
-
-        let mut skip_inserted = 0usize;
-
-        if nonspace {
-            let result =
-                prev.with_prev_and_current(root, dummy_prev, &current_path, &|node, prev_node| {
-                    callback(ctx, node, prev_node)
-                })?;
-
-            if let Some(new_node) = result {
-                if let Some(prev_path) = prev.prev_path() {
-                    if let Some((last, parent)) = prev_path.split_last() {
-                        let inserted_pos = *last + 1;
-                        let container_path_slice = &current_path[..container_path_len];
-                        let (actual_path, actual_index) =
-                            insert_into_container(root, parent, inserted_pos, new_node);
-                        let same_container = actual_path == container_path_slice;
-                        adjust_frame_paths(&mut frames, actual_path, actual_index);
-                        prev.adjust_for_insert_self(actual_index, actual_path.len());
-                        if same_container && actual_index <= current_index {
-                            skip_inserted += 1;
-                        }
-                    } else {
-                        let container_path_slice = &current_path[..container_path_len];
-                        let (actual_path, actual_index) =
-                            insert_into_container(root, container_path_slice, 0, new_node);
-                        let same_container = actual_path == container_path_slice;
-                        adjust_frame_paths(&mut frames, actual_path, actual_index);
-                        prev.adjust_for_insert(actual_path, actual_index);
-                        if same_container && actual_index <= current_index {
-                            skip_inserted += 1;
-                        }
-                    }
+        } else {
+            let next = get_type_of_dom_tree(node, None);
+            if let (Some(left), Some(right)) = (self.prev_type, next) {
+                let table = if node.has_class("mtight") {
+                    &TIGHT_SPACINGS
                 } else {
-                    let container_path_slice = &current_path[..container_path_len];
-                    let (actual_path, actual_index) =
-                        insert_into_container(root, container_path_slice, 0, new_node);
-                    let same_container = actual_path == container_path_slice;
-                    adjust_frame_paths(&mut frames, actual_path, actual_index);
-                    prev.adjust_for_insert(actual_path, actual_index);
-                    if same_container && actual_index <= current_index {
-                        skip_inserted += 1;
-                    }
+                    &SPACINGS
+                };
+                if let Some(glue) = table
+                    .get(left.as_str())
+                    .and_then(|row| row.get(right.as_str()))
+                {
+                    let (id, offset) = self.after.unwrap_or((container, 0));
+                    self.containers[id].push((offset, glue));
                 }
             }
+            self.prev_type = next;
         }
+        self.after = Some((container, index + 1));
+    }
 
-        if skip_inserted > 0
-            && let Some(last) = current_path.last_mut()
-        {
-            *last += skip_inserted;
-        }
-
-        if !nonspace && is_root {
-            let is_newline = node_ref_by_path(root, &current_path)
-                .is_some_and(|node_ref| node_ref.has_class("katex-newline"));
-            if is_newline {
-                prev.set_owned_dummy(
-                    build_common::make_span("leftmost", vec![], None, None).into(),
-                );
+    fn scan(&mut self, nodes: &[HtmlDomNode]) {
+        let container = self.containers.len();
+        self.containers.push(Vec::new());
+        for (i, node) in nodes.iter().enumerate() {
+            if let Some(children) = check_partial_group(node) {
+                self.scan(children);
+            } else {
+                self.visit(node, container, i);
             }
         }
+    }
+}
 
-        if nonspace {
-            prev.set_located(&mut current_path);
+// Apply offsets against the original sibling list, never against a vector
+// already shifted by an earlier insertion. Each original node moves at most
+// once within its container, even in a long row of alternating atoms.
+fn apply_glue(
+    nodes: &mut Vec<HtmlDomNode>,
+    plans: &mut impl Iterator<Item = Vec<GlueInsertion>>,
+    ctx: &KatexContext,
+    options: &Options,
+) -> Result<(), ParseError> {
+    let edits = plans.next().expect("one glue plan per visited container");
+    for node in &mut *nodes {
+        if let Some(children) = check_partial_group_mut(node) {
+            apply_glue(children, plans, ctx, options)?;
         }
-
-        frames[frame_index].index = current_index + 1 + skip_inserted;
     }
-
-    if appended_next && let Some(next_node) = root.pop() {
-        *next = Some(next_node);
+    if let [(i, glue)] = edits.as_slice() {
+        nodes.insert(*i, ctx.make_glue(*glue, options)?.into());
+    } else if !edits.is_empty() {
+        let mut spaced = Vec::with_capacity(nodes.len() + edits.len());
+        let mut source = nodes.drain(..);
+        let mut from = 0;
+        for (i, glue) in edits {
+            spaced.extend(source.by_ref().take(i - from));
+            spaced.push(ctx.make_glue(glue, options)?.into());
+            from = i;
+        }
+        spaced.extend(source);
+        *nodes = spaced;
     }
-
     Ok(())
 }
 
@@ -761,118 +430,53 @@ pub fn build_expression(
         return Ok(groups);
     }
 
-    let glue_options = if expression.len() == 1 {
-        if let AnyParseNode::Sizing(sizing) = &expression[0] {
-            options.having_size(sizing.size)
-        } else if let AnyParseNode::Styling(styling_node) = &expression[0] {
-            // Apply styling to options using the appropriate style
-            options.having_style(styling_node.style)
-        } else {
-            options.clone()
+    let adjusted;
+    let glue_options = match expression {
+        [AnyParseNode::Sizing(node)] => {
+            adjusted = options.having_size(node.size);
+            &adjusted
         }
-    } else {
-        options.clone()
+        [AnyParseNode::Styling(node)] => {
+            adjusted = options.having_style(node.style);
+            &adjusted
+        }
+        _ => options,
     };
 
-    // Dummy spans for determining spacings between surrounding atoms.
-    // If `expression` has no atoms on the left or right, class "leftmost"
-    // or "rightmost", respectively, is used to indicate it.
-    let mut dummy_prev = make_span(
-        surrounding
-            .0
-            .as_ref()
-            .map_or_else(|| "leftmost", |s| s.as_str()),
+    let mut left = make_span(
+        surrounding.0.as_ref().map_or("leftmost", DomType::as_str),
         vec![],
         Some(options),
         None,
-    )
-    .into();
-    let mut dummy_next = Some(
-        make_span(
-            surrounding
-                .1
-                .as_ref()
-                .map_or_else(|| "rightmost", |s| s.as_str()),
-            vec![],
-            Some(options),
-            None,
-        )
-        .into(),
     );
-
-    // Before determining what spaces to insert, perform bin cancellation.
-    // Binary operators change to ordinary symbols in some contexts.
+    let mut right = make_span(
+        surrounding.1.as_ref().map_or("rightmost", DomType::as_str),
+        vec![],
+        Some(options),
+        None,
+    );
     let is_root = is_real_group.is_root();
+    let mut bins = BinCursor::default();
+    bins.atom(&mut left.classes, is_root);
+    bins.scan(&mut groups, is_root);
+    bins.atom(&mut right.classes, is_root);
 
-    let mut prev_tracker = PrevTracker::new();
-    traverse_non_space_nodes(
-        ctx,
-        &mut groups,
-        &|_ctx: &KatexContext, node: &mut HtmlDomNode, prev: &mut HtmlDomNode| {
-            let Some(prev_type) = prev.classes().first() else {
-                return Ok(None);
-            };
-            let Some(type_str) = node.classes().first() else {
-                return Ok(None);
-            };
-
-            if prev_type == "mbin" && BIN_RIGHT_CANCELLER.contains(type_str) {
-                // Change prev.classes[0] to "mord"
-                if let Some(classes) = prev.classes_mut()
-                    && let Some(class) = classes.get_mut(0)
-                {
-                    *class = Cow::Borrowed("mord");
-                }
-            } else if type_str == "mbin" && BIN_LEFT_CANCELLER.contains(prev_type) {
-                // Change node.classes[0] to "mord"
-                if let Some(classes) = node.classes_mut()
-                    && let Some(class) = classes.get_mut(0)
-                {
-                    *class = Cow::Borrowed("mord");
-                }
-            }
-            Ok(None)
-        },
-        &mut prev_tracker,
-        &mut dummy_next,
-        &mut dummy_prev,
+    let mut plan = GluePlan {
+        containers: Vec::new(),
+        prev_type: left.classes.first().and_then(|c| DomType::from_str(c).ok()),
+        after: None,
         is_root,
-    )?;
-
-    // Insert spacings
-    let mut prev_tracker = PrevTracker::new();
-    traverse_non_space_nodes(
-        ctx,
-        &mut groups,
-        &move |ctx: &KatexContext, node: &mut HtmlDomNode, prev: &mut HtmlDomNode| {
-            let prev_type = get_type_of_dom_tree(prev, None);
-            let type_opt = get_type_of_dom_tree(node, None);
-            if let (Some(prev_type), Some(type_val)) = (prev_type, type_opt) {
-                // 'mtight' indicates that the node is script or scriptscript
-                // style.
-                let space = if node.has_class("mtight") {
-                    TIGHT_SPACINGS
-                        .get(prev_type.as_str())
-                        .and_then(|inner| inner.get(type_val.as_str()))
-                } else {
-                    SPACINGS
-                        .get(prev_type.as_str())
-                        .and_then(|inner| inner.get(type_val.as_str()))
-                };
-
-                if let Some(space) = space {
-                    // Insert glue (spacing) after the `prev`.
-                    let glue = ctx.make_glue(space, &glue_options)?;
-                    return Ok(Some(glue.into()));
-                }
-            }
-            Ok(None)
-        },
-        &mut prev_tracker,
-        &mut dummy_next,
-        &mut dummy_prev,
-        is_root,
-    )?;
+    };
+    plan.scan(&groups);
+    plan.visit(&right.into(), 0, groups.len());
+    if plan.containers.iter().any(|edits| !edits.is_empty()) {
+        apply_glue(
+            &mut groups,
+            &mut plan.containers.into_iter(),
+            ctx,
+            glue_options,
+        )?;
+    }
 
     Ok(groups)
 }
