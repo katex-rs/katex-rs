@@ -1,0 +1,114 @@
+[
+  {
+    "name": "spacing-0",
+    "expression": "a+\\color{red}b+c"
+  },
+  {
+    "name": "spacing-1",
+    "expression": "a=\\color{red}b+c"
+  },
+  {
+    "name": "spacing-2",
+    "expression": "a\\textcolor{red}{+b}+c"
+  },
+  {
+    "name": "spacing-3",
+    "expression": "a+{\\large b+c}+d"
+  },
+  {
+    "name": "spacing-4",
+    "expression": "a\\href{https://example.com}{+b}+c"
+  },
+  {
+    "name": "spacing-5",
+    "expression": "a+\\htmlClass{test}{b+c}+d"
+  },
+  {
+    "name": "spacing-6",
+    "expression": "a+\\,\\color{red}b\\,=c"
+  },
+  {
+    "name": "spacing-7",
+    "expression": "a+\\\\+b=c"
+  },
+  {
+    "name": "spacing-8",
+    "expression": "a+\\color{red}\\color{blue}b+c"
+  },
+  {
+    "name": "spacing-9",
+    "expression": "a+\\color{red}{}+b"
+  },
+  {
+    "name": "spacing-10",
+    "expression": "\\color{red}{a+b}=\\color{blue}{c+d}"
+  },
+  {
+    "name": "spacing-11",
+    "expression": "a{\\scriptstyle b+c}+d"
+  },
+  {
+    "name": "memory-0",
+    "expression": "\\left(a\\middle|b\\right)"
+  },
+  {
+    "name": "memory-1",
+    "expression": "\\left\\{x\\middle\\Vert y\\middle.z\\right\\}"
+  },
+  {
+    "name": "memory-2",
+    "expression": "\\left(\\color{red}a\\middle|\\frac{1}{b}\\right)"
+  },
+  {
+    "name": "memory-3",
+    "expression": "\\left(\\scriptstyle a\\middle|b\\right)"
+  },
+  {
+    "name": "memory-4",
+    "expression": "\\left(a\\middle|\\left[b\\middle|c\\right]\\right)"
+  },
+  {
+    "name": "memory-5",
+    "expression": "\\left.\\middle|x\\right."
+  },
+  {
+    "name": "memory-6",
+    "expression": "\\mathbb{x}+\\mathbf{xy}+\\boldsymbol{+}+\\bm{x}"
+  },
+  {
+    "name": "memory-7",
+    "expression": "\\mathbb{}+\\mathbf{{x}}+\\text{}"
+  },
+  {
+    "name": "memory-8",
+    "expression": "\\text{a \\textbf{b} c}"
+  },
+  {
+    "name": "memory-9",
+    "expression": "\\raisebox{1em}{\\text{ab}}+\\raisebox{-.2ex}{x}"
+  },
+  {
+    "name": "memory-10",
+    "expression": "\\html@mathml{\\text{HTML}}{\\text{MathML}}"
+  },
+  {
+    "name": "memory-11",
+    "expression": "\\def\\a#1{\\mathbf{\\mathbb{#1}}}\\a{xy}"
+  },
+  {
+    "name": "memory-12",
+    "expression": "\\def\\pick#1ab{[#1]}\\pick {x+y}ab"
+  },
+  {
+    "name": "memory-13",
+    "expression": "\\def\\pick#1ab{#1}\\pick aaab"
+  },
+  {
+    "name": "memory-14",
+    "expression": "\\def\\pair#1,#2;{#1+#2}\\pair {a,b},c;"
+  },
+  {
+    "name": "memory-15",
+    "expression": "\\def\\pick#1ab{#1}\\pick x"
+  }
+]
