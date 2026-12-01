@@ -3,7 +3,7 @@ use core::iter;
 
 use crate::nesting::{MAX_GROUP_DEPTH, Nesting};
 use crate::parser::parse_node::ParseNodeTextOrd;
-use crate::types::{SourceRangeRef as _, TokenText};
+use crate::types::{SourceLocation, SourceRangeRef as _, TokenText};
 use crate::unicode::unicode_sup_or_sub::U_SUBS_AND_SUPS;
 use crate::{
     KatexContext, ParseError, Settings,
@@ -244,6 +244,13 @@ impl<'a> Parser<'a> {
                 Ok(t_ref)
             }
         }
+    }
+
+    /// Consume and return the lookahead without cloning its source location.
+    fn pop_token(&mut self) -> Result<Token, ParseError> {
+        self.next_token
+            .take()
+            .map_or_else(|| self.gullet.expand_next_token(), Ok)
     }
 
     /// Changes the parser's current parsing mode, affecting available commands
@@ -879,7 +886,7 @@ impl<'a> Parser<'a> {
         K: Fn(String) -> ParseErrorKind,
     {
         let first_token = self.fetch()?.clone();
-        let mut last_token = first_token.clone();
+        let mut last_loc = None;
 
         let mut str = String::new();
 
@@ -892,8 +899,7 @@ impl<'a> Parser<'a> {
                 str.truncate(valid_length);
                 break;
             }
-            last_token = next_token.clone();
-            self.consume();
+            last_loc = self.pop_token()?.loc;
         }
 
         if str.is_empty() {
@@ -902,8 +908,8 @@ impl<'a> Parser<'a> {
         }
 
         // Create a new token with the combined text
-        first_token
-            .range(last_token, str)
+        SourceLocation::range(first_token.loc, last_loc)
+            .map(|loc| Token::new(str, Some(loc)))
             .ok_or_else(|| ParseError::new(ParseErrorKind::FailedToCreateCombinedToken))
     }
 
@@ -1199,16 +1205,13 @@ impl<'a> Parser<'a> {
         name: &str,
         break_on_token_text: Option<&BreakToken>,
     ) -> Result<Option<ParseNode>, ParseError> {
-        let first_token = self.fetch()?.clone();
-        let text = first_token.text.as_str();
-        if text == "{" || text == "\\begingroup" {
-            self.consume();
-            let break_token = if text == "{" {
-                BreakToken::RightBrace
-            } else {
-                BreakToken::EndGroup
-            };
-
+        let break_token = match self.fetch()?.text.as_str() {
+            "{" => Some(BreakToken::RightBrace),
+            "\\begingroup" => Some(BreakToken::EndGroup),
+            _ => None,
+        };
+        if let Some(break_token) = break_token {
+            let first_token = self.pop_token()?;
             self.gullet.begin_group();
             let expression = self.parse_expression(false, Some(&break_token))?;
             let last_loc = self.fetch()?.loc().cloned();
@@ -1221,34 +1224,32 @@ impl<'a> Parser<'a> {
                 body: expression,
                 // A group formed by \begingroup...\endgroup is a semi-simple group
                 // which doesn't affect spacing in math mode, i.e., is transparent.
-                semisimple: (text == "\\begingroup").then_some(true),
+                semisimple: matches!(break_token, BreakToken::EndGroup).then_some(true),
             })))
         } else {
-            let result = self.parse_function(break_on_token_text, Some(name))?;
-            let mut result = if result.is_some() {
-                result
-            } else {
-                self.parse_symbol()?
-            };
-
-            if result.is_none()
-                && let Some(first_char) = text.chars().next()
-                && first_char == '\\'
-                && !IMPLICIT_COMMANDS.contains(text)
-            {
-                if self.settings.throw_on_error {
-                    return Err(ParseError::with_token(
-                        ParseErrorKind::UndefinedControlSequence {
-                            name: text.to_owned(),
-                        },
-                        &first_token,
-                    ));
-                }
-                result = Some(self.format_unsupported_cmd(text).into());
-                self.consume();
+            if let Some(node) = self.parse_function(break_on_token_text, Some(name))? {
+                return Ok(Some(node));
             }
-
-            Ok(result)
+            if let Some(node) = self.parse_symbol()? {
+                return Ok(Some(node));
+            }
+            let throw_on_error = self.settings.throw_on_error;
+            let token = self.fetch()?;
+            if !token.text.starts_with('\\') || IMPLICIT_COMMANDS.contains(token.text.as_str()) {
+                return Ok(None);
+            }
+            if throw_on_error {
+                return Err(ParseError::with_token(
+                    ParseErrorKind::UndefinedControlSequence {
+                        name: token.text.to_owned_string(),
+                    },
+                    token,
+                ));
+            }
+            let token = self.pop_token()?;
+            Ok(Some(
+                self.format_unsupported_cmd(token.text.as_str()).into(),
+            ))
         }
     }
 
@@ -1284,16 +1285,15 @@ impl<'a> Parser<'a> {
         break_on_token_text: Option<&BreakToken>,
         name: Option<&str>,
     ) -> Result<Option<ParseNode>, ParseError> {
-        let token = self.fetch()?.clone();
-        let func = &token.text;
-        let func_name = func.as_str();
-        let Some(func_data) = self.ctx.functions.get(func_name) else {
+        let functions = &self.ctx.functions;
+        let Some(func_data) = functions.get(self.fetch()?.text.as_str()) else {
             return Ok(None);
         };
         // A prefix handler or a primitive argument can re-enter parse_function
         // directly, without parsing another expression.
         let _level = Nesting::group()?;
-        self.consume();
+        let token = self.pop_token()?;
+        let func_name = token.text.as_str();
 
         // Check if function is allowed in argument context
         if let Some(name) = name
