@@ -34,7 +34,16 @@ tools, and WebAssembly targets. The project currently tracks KaTeX 0.18.5, upstr
 - [x] Spec-aligned unit and integration tests
 - [x] Automated screenshot regression harness
 - [x] WebAssembly bindings with KaTeX-compatible API surface
-- [x] Pixel perfect rendering with KaTeX across all platforms
+
+HTML, SVG and MathML map attributes are emitted in lexical name order. This
+makes repeated renders reproducible; JavaScript KaTeX can use a different
+attribute order.
+
+Parsing and tree building allow 32 active expression/function or group calls;
+a command with arguments may use more than one. Markup serialization allows
+192 nested containers. Exceeding either limit returns
+`ParseErrorKind::NestingLimitExceeded`, even with `throw_on_error(false)`.
+Long, flat expressions do not use up the depth limit.
 
 ## Quick start
 

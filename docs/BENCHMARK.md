@@ -26,6 +26,11 @@ cargo bench --bench perf
 The Criterion harness primes each case before measurement so the caches mirror
 production behaviour. Use Criterion’s reporting to track throughput changes over time and run targeted comparisons.
 
+Use `cargo bench --bench perf -- argument_parse` to compare short, nested
+and repeated arguments. The `argument_scan/stacked` benchmark isolates scanning
+tokens already on the macro stack; `spaced_render` measures complete renders
+as a flat row grows.
+
 ### Rust (native, Gungraun)
 
 ```bash
