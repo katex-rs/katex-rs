@@ -3,7 +3,7 @@ use std::fs;
 use camino::{Utf8Path, Utf8PathBuf};
 use color_eyre::eyre::{Result, bail, eyre};
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use serde_yaml::Value as YamlValue;
+use yaml_serde::Value as YamlValue;
 
 use crate::screenshotter::args::ScreenshotterArgs;
 use crate::screenshotter::models::TestCase;
@@ -36,7 +36,7 @@ pub fn load_cases(root: &Utf8Path, args: &ScreenshotterArgs) -> Result<Vec<TestC
     }
 
     let text = fs::read_to_string(yaml_path.as_std_path())?;
-    let value: YamlValue = serde_yaml::from_str(&text)?;
+    let value: YamlValue = yaml_serde::from_str(&text)?;
     let mapping = value
         .as_mapping()
         .ok_or_else(|| eyre!("screenshotter dataset is not a mapping"))?;

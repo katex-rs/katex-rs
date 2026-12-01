@@ -34,7 +34,7 @@ struct DetailedCase {
     #[serde(default)]
     display: Option<DisplayValue>,
     #[serde(flatten)]
-    _extra: HashMap<String, serde_yaml::Value>,
+    _extra: HashMap<String, yaml_serde::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -72,7 +72,7 @@ pub fn load_case_definitions() -> Result<Vec<CaseDefinition>, Box<dyn Error>> {
 
     let file = File::open(data_path)?;
     let reader = BufReader::new(file);
-    let mut raw_cases: HashMap<String, RawTestCase> = serde_yaml::from_reader(reader)?;
+    let mut raw_cases: HashMap<String, RawTestCase> = yaml_serde::from_reader(reader)?;
 
     TESTS_TO_RUN
         .iter()
