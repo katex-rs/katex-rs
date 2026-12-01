@@ -6,6 +6,21 @@ use katex::types::{Settings, StrictSetting, TrustSetting};
 use setup::*;
 
 #[test]
+fn mathml_roots_and_adjacent_number_merges() -> TestResult<()> {
+    let settings = Settings::default();
+    let table = mathml_markup(r"\begin{matrix}1&2\end{matrix}", &settings)?;
+    assert!(table.contains("<semantics><mtable "));
+    let frac = mathml_markup(r"\frac12", &settings)?;
+    assert!(frac.contains("<semantics><mrow><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow>"));
+    let line = mathml_markup(r".12^3+45{,}678\not=\text{ab}", &settings)?;
+    assert!(line.contains(concat!(
+        "<msup><mn>.12</mn><mn>3</mn></msup><mo>+</mo>",
+        "<mn>45,678</mn><mo>=\u{0338}</mo><mtext>ab</mtext>"
+    )));
+    Ok(())
+}
+
+#[test]
 fn mathml_under_accents_and_text_fonts() -> TestResult<()> {
     let settings = Settings::default();
     for expr in [

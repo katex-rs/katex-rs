@@ -53,8 +53,6 @@ use crate::types::ParseErrorKind;
 /// - Ensures Unicode math symbols are not inadvertently replaced
 #[must_use]
 pub fn make_text(text: &str, mode: Mode, options: Option<&Options>, symbols: &Symbols) -> TextNode {
-    let mut final_text = text.to_owned();
-
     // Apply symbol replacements if available (matching JS logic exactly)
     if let Some(char_info) = symbols.get(mode, text)
         && let Some(replace) = &char_info.replace
@@ -77,12 +75,16 @@ pub fn make_text(text: &str, mode: Mode, options: Option<&Options>, symbols: &Sy
             });
 
             if !skip_replacement {
-                final_text = replace.to_string();
+                return TextNode {
+                    text: replace.to_string(),
+                };
             }
         }
     }
 
-    TextNode { text: final_text }
+    TextNode {
+        text: text.to_owned(),
+    }
 }
 
 /// Wraps nodes in an `<mrow>` element if there are multiple nodes
@@ -226,18 +228,13 @@ pub fn get_variant(
         return Ok(Some(result));
     }
 
-    // Check for symbol replacement
-    let final_text = if let Some(char_info) = ctx.symbols.get(mode, text)
-        && let Some(replaced) = char_info.replace
-    {
-        replaced.to_string()
-    } else {
-        text.to_owned()
-    };
-
     // Check if we have metrics for this character in the specified font
     if let Some(font_entry) = FONT_MAP.get(font)
-        && let Some(final_char) = final_text.chars().next()
+        && let Some(final_char) = ctx
+            .symbols
+            .get(mode, text)
+            .and_then(|symbol| symbol.replace)
+            .or_else(|| text.chars().next())
         && get_character_metrics(ctx, final_char, font_entry.font_name, mode)?.is_some()
     {
         return Ok(Some(font_entry.variant));
@@ -317,20 +314,18 @@ pub fn build_expression(
     }
 
     if expression.len() == 1 {
-        let group = build_group(ctx, &expression[0], options)?;
-        if let Some(math_node) = group.as_math_node()
+        let mut group = build_group(ctx, &expression[0], options)?;
+        if let Some(math_node) = group.as_math_node_mut()
             && is_ordgroup.unwrap_or(false)
             && math_node.node_type == MathNodeType::Mo
         {
             // Suppress spacing on operators in ordgroups
-            let mut new_node = math_node.clone();
-            new_node
+            math_node
                 .attributes
                 .insert("lspace".to_owned(), "0em".to_owned());
-            new_node
+            math_node
                 .attributes
                 .insert("rspace".to_owned(), "0em".to_owned());
-            return Ok(vec![MathDomNode::Math(new_node)]);
         }
         return Ok(vec![group]);
     }
@@ -341,10 +336,7 @@ pub fn build_expression(
     for node in expression {
         let mut group = build_group(ctx, node, options)?;
 
-        if let Some(mut last_group) = groups_enum.pop() {
-            let mut repush_last = true;
-            let mut push_current = true;
-
+        if let Some(last_group) = groups_enum.last_mut() {
             if let (Some(last_math), Some(current_math)) =
                 (last_group.as_math_node_mut(), group.as_math_node_mut())
             {
@@ -356,7 +348,7 @@ pub fn build_expression(
                         == last_math.attributes.get("mathvariant");
                     if mathvariant_match {
                         last_math.children.append(&mut current_math.children);
-                        push_current = false;
+                        continue;
                     }
                 }
                 // Concatenate adjacent <mn> elements
@@ -366,7 +358,7 @@ pub fn build_expression(
                     && last_math.node_type == MathNodeType::Mn
                 {
                     last_math.children.append(&mut current_math.children);
-                    push_current = false;
+                    continue;
                 }
                 // Concatenate number punctuation followed by <mn>
                 else if current_math.node_type == MathNodeType::Mn
@@ -374,7 +366,8 @@ pub fn build_expression(
                 {
                     let prefix = mem::take(&mut last_math.children);
                     current_math.children.splice(0..0, prefix);
-                    repush_last = false;
+                    *last_group = group;
+                    continue;
                 }
                 // Handle msup/msub with preceding mn or punctuation
                 else if (current_math.node_type == MathNodeType::Msup
@@ -390,7 +383,8 @@ pub fn build_expression(
                         let mut prefix = mem::take(&mut last_math.children);
                         prefix.append(&mut base_math.children);
                         base_math.children = prefix;
-                        repush_last = false;
+                        *last_group = group;
+                        continue;
                     }
                 }
                 // Handle \not combining with operators
@@ -409,19 +403,12 @@ pub fn build_expression(
                 {
                     let insert_pos = first_char.len_utf8();
                     text_child.text.insert(insert_pos, '\u{0338}');
-                    repush_last = false;
+                    *last_group = group;
+                    continue;
                 }
             }
-
-            if repush_last {
-                groups_enum.push(last_group);
-            }
-            if push_current {
-                groups_enum.push(group);
-            }
-        } else {
-            groups_enum.push(group);
         }
+        groups_enum.push(group);
     }
 
     Ok(groups_enum)
@@ -560,100 +547,44 @@ pub fn build_mathml(
     is_display_mode: bool,
     for_mathml_only: bool,
 ) -> Result<DomSpan, ParseError> {
-    let expression = build_expression(ctx, tree, options, None)?;
-
-    // Expression is already MathDomNodeEnum
-    let expression_enum = expression;
-
-    // Wrap in mrow if needed using MathDomNodeEnum
-    let wrapper_enum = if expression_enum.len() == 1 {
-        if let Some(math_node) = expression_enum[0].as_math_node() {
-            if matches!(
-                math_node.node_type,
-                MathNodeType::Mrow | MathNodeType::Mtable
-            ) {
-                expression_enum[0].clone()
-            } else {
-                MathDomNode::Math(MathNode {
-                    node_type: MathNodeType::Mrow,
-                    attributes: KeyMap::default(),
-                    children: expression_enum.clone(),
-                    classes: ClassList::Empty,
-                })
-            }
-        } else {
+    let mut expression = build_expression(ctx, tree, options, None)?;
+    // A lone row or table is already a valid root. Move it out rather than
+    // cloning every cell and attribute just to wrap it in <semantics>.
+    let root = match expression.as_slice() {
+        [
             MathDomNode::Math(MathNode {
-                node_type: MathNodeType::Mrow,
-                attributes: KeyMap::default(),
-                children: expression_enum,
-                classes: ClassList::Empty,
-            })
-        }
-    } else {
-        MathDomNode::Math(MathNode {
-            node_type: MathNodeType::Mrow,
-            attributes: KeyMap::default(),
-            children: expression_enum,
-            classes: ClassList::Empty,
-        })
+                node_type: MathNodeType::Mrow | MathNodeType::Mtable,
+                ..
+            }),
+        ] => expression.remove(0),
+        _ => MathNode::builder()
+            .node_type(MathNodeType::Mrow)
+            .children(expression)
+            .build()
+            .into(),
     };
-
-    // Create annotation using MathDomNodeEnum
-    let annotation_enum = MathDomNode::Math(MathNode {
-        node_type: MathNodeType::Annotation,
-        attributes: KeyMap::default(),
-        children: vec![MathDomNode::Text(TextNode {
-            text: tex_expression.to_owned(),
-        })],
-        classes: ClassList::Empty,
-    });
-
-    // Set encoding
-    let annotation_with_encoding = if let MathDomNode::Math(mut node) = annotation_enum {
-        node.attributes
-            .insert("encoding".to_owned(), "application/x-tex".to_owned());
-        MathDomNode::Math(node)
-    } else {
-        annotation_enum
-    };
-
-    // Create semantics using MathDomNodeEnum
-    let semantics_enum = MathDomNode::Math(MathNode {
-        node_type: MathNodeType::Semantics,
-        attributes: KeyMap::default(),
-        children: vec![wrapper_enum, annotation_with_encoding],
-        classes: ClassList::Empty,
-    });
-
-    // Create math element using MathDomNodeEnum
-    let mut math_enum = MathDomNode::Math(MathNode {
-        node_type: MathNodeType::Math,
-        attributes: KeyMap::default(),
-        children: vec![semantics_enum],
-        classes: ClassList::Empty,
-    });
-
-    // Set namespace and display mode
-    if let MathDomNode::Math(ref mut math_node) = math_enum {
-        math_node.attributes.insert(
-            "xmlns".to_owned(),
-            "http://www.w3.org/1998/Math/MathML".to_owned(),
-        );
-
-        if is_display_mode {
-            math_node
-                .attributes
-                .insert("display".to_owned(), "block".to_owned());
-        }
+    let mut annotation = MathNode::builder()
+        .node_type(MathNodeType::Annotation)
+        .children(vec![
+            TextNode {
+                text: tex_expression.to_owned(),
+            }
+            .into(),
+        ])
+        .build();
+    annotation.set_attribute("encoding", "application/x-tex");
+    let semantics = MathNode::builder()
+        .node_type(MathNodeType::Semantics)
+        .children(vec![root, annotation.into()])
+        .build();
+    let mut math_node = MathNode::builder()
+        .node_type(MathNodeType::Math)
+        .children(vec![semantics.into()])
+        .build();
+    math_node.set_attribute("xmlns", "http://www.w3.org/1998/Math/MathML");
+    if is_display_mode {
+        math_node.set_attribute("display", "block");
     }
-
-    // Convert back to MathNode for HtmlNode::MathML
-    let math_node = if let MathDomNode::Math(node) = math_enum {
-        node
-    } else {
-        // Fallback
-        MathNode::builder().node_type(MathNodeType::Math).build()
-    };
 
     // Wrap in span for styling
     let wrapper_class = if for_mathml_only {
