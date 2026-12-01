@@ -11,9 +11,7 @@ use crate::mathml_tree::{MathDomNode, SpaceNode};
 use crate::options::Options;
 use crate::parser::parse_node::{AnyParseNode, NodeType, ParseNode, ParseNodeKern};
 use crate::spacing_data::MeasurementStatic;
-use crate::types::{
-    ArgType, CssProperty, CssStyle, ErrorLocationProvider, Mode, ParseError, ParseErrorKind,
-};
+use crate::types::{ArgType, CssProperty, CssStyle, Mode, ParseError, ParseErrorKind};
 use crate::units::make_em;
 
 /// Register the kerning functions (\kern, \mkern, \hskip, \mskip)
@@ -38,56 +36,33 @@ pub fn define_kern(ctx: &mut KatexContext) {
                     return Err(ParseError::new(ParseErrorKind::ExpectedSizeArgument));
                 };
 
-                // Strict mode validations
-                if context.parser.settings.use_strict_behavior(
-                    "mathVsTextUnits",
-                    "",
-                    context
-                        .token
-                        .as_ref()
-                        .map(|t| *t as &dyn ErrorLocationProvider),
-                ) {
-                    let func_name = &context.func_name;
-                    let math_function = func_name.chars().nth(1) == Some('m'); // \mkern, \mskip
-                    let mu_unit = size_node.value.unit == "mu";
-
-                    if math_function {
-                        if !mu_unit {
-                            context.parser.settings.report_nonstrict(
-                                "mathVsTextUnits",
-                                &format!(
-                                    "LaTeX's {} supports only mu units, not {} units",
-                                    func_name, size_node.value.unit
-                                ),
-                                context
-                                    .token
-                                    .as_ref()
-                                    .map(|t| *t as &dyn ErrorLocationProvider),
-                            )?;
-                        }
-                        if context.parser.mode != Mode::Math {
-                            context.parser.settings.report_nonstrict(
-                                "mathVsTextUnits",
-                                &format!("LaTeX's {func_name} works only in math mode"),
-                                context
-                                    .token
-                                    .as_ref()
-                                    .map(|t| *t as &dyn ErrorLocationProvider),
-                            )?;
-                        }
-                    } else {
-                        // !math_function (\kern, \hskip)
-                        if mu_unit {
-                            context.parser.settings.report_nonstrict(
-                                "mathVsTextUnits",
-                                &format!("LaTeX's {func_name} doesn't support mu units"),
-                                context
-                                    .token
-                                    .as_ref()
-                                    .map(|t| *t as &dyn ErrorLocationProvider),
-                            )?;
-                        }
+                let func_name = context.func_name;
+                let math_function = matches!(func_name, "\\mkern" | "\\mskip");
+                let unit = &size_node.value.unit;
+                let settings = &context.parser.settings;
+                if math_function {
+                    if unit != "mu" {
+                        settings.report_nonstrict(
+                            "mathVsTextUnits",
+                            &format!(
+                                "LaTeX's {func_name} supports only mu units, not {unit} units"
+                            ),
+                            None,
+                        )?;
                     }
+                    if context.parser.mode != Mode::Math {
+                        settings.report_nonstrict(
+                            "mathVsTextUnits",
+                            &format!("LaTeX's {func_name} works only in math mode"),
+                            None,
+                        )?;
+                    }
+                } else if unit == "mu" {
+                    settings.report_nonstrict(
+                        "mathVsTextUnits",
+                        &format!("LaTeX's {func_name} doesn't support mu units"),
+                        None,
+                    )?;
                 }
 
                 Ok(ParseNode::Kern(ParseNodeKern {
