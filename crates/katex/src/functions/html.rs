@@ -11,7 +11,7 @@ use crate::dom_tree::HtmlDomNode;
 use crate::mathml_tree::MathDomNode;
 use crate::options::Options;
 use crate::parser::parse_node::{NodeType, ParseNode, ParseNodeHtml};
-use crate::types::{ArgType, ErrorLocationProvider, ParseError, ParseErrorKind};
+use crate::types::{ArgType, ParseError, ParseErrorKind};
 use crate::{ClassList, KatexContext, TrustContext, build_html, build_mathml};
 
 /// HTML extension command names
@@ -44,10 +44,7 @@ pub fn define_html(ctx: &mut crate::KatexContext) {
             context.parser.settings.report_nonstrict(
                 "htmlExtension",
                 "HTML extension is disabled on strict mode",
-                context
-                    .token
-                    .as_ref()
-                    .map(|t| *t as &dyn ErrorLocationProvider),
+                None,
             )?;
 
             let mut attributes = KeyMap::default();

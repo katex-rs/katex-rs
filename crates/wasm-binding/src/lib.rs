@@ -16,9 +16,9 @@
 //! generated `pkg/katex.js` bundle to be dropped into existing KaTeX tooling –
 //! including the upstream screenshotter – without additional glue code.
 
-use std::sync::OnceLock;
+use std::{cell::RefCell, rc::Rc, sync::OnceLock};
 
-use js_sys::{Array, Object, Reflect};
+use js_sys::{Array, Function, Object, Reflect};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::prelude::*;
 
@@ -27,7 +27,9 @@ use katex::context::KatexContext;
 use katex::core;
 use katex::macro_expander::MacroMap;
 use katex::macros::MacroDefinition;
-use katex::types::{OutputFormat, Settings, StrictMode, StrictSetting, TrustSetting};
+use katex::types::{
+    ErrorLocationProvider, OutputFormat, Settings, StrictMode, StrictSetting, TrustSetting,
+};
 
 /// Cached global [`KatexContext`].
 fn get_context() -> &'static KatexContext {
@@ -35,11 +37,64 @@ fn get_context() -> &'static KatexContext {
     CONTEXT.get_or_init(KatexContext::default)
 }
 
-/// Wrapper carrying the resolved settings together with metadata describing
-/// whether the caller explicitly set the output format.
+/// Each invocation owns its callback and exception slot, including reentrant
+/// renders. No JS exception crosses a live Rust stack frame.
 struct JsSettings {
     settings: Settings,
-    output_specified: bool,
+    exception: Option<Rc<RefCell<Option<JsValue>>>>,
+}
+
+impl JsSettings {
+    fn run<T>(
+        &self,
+        render: impl FnOnce(&Settings) -> Result<T, ParseError>,
+    ) -> Result<T, JsValue> {
+        let result = render(&self.settings);
+        if let Some(error) = self.exception.as_ref().and_then(|slot| slot.take()) {
+            Err(error)
+        } else {
+            result.map_err(map_parse_error)
+        }
+    }
+}
+
+fn strict_token(token: Option<&dyn ErrorLocationProvider>) -> Result<JsValue, JsValue> {
+    let Some(loc) = token.and_then(ErrorLocationProvider::loc) else {
+        return Ok(JsValue::UNDEFINED);
+    };
+    let input = loc.input();
+    let (Some(prefix), Some(text)) = (input.get(..loc.start()), input.get(loc.start()..loc.end()))
+    else {
+        return Ok(JsValue::UNDEFINED);
+    };
+    // SourceLocation uses UTF-8 offsets; JavaScript indexes UTF-16 code units.
+    let start = prefix.encode_utf16().count();
+    let lexer = Object::new();
+    Reflect::set(&lexer, &"input".into(), &input.into())?;
+    let location = Object::new();
+    Reflect::set(&location, &"lexer".into(), &lexer)?;
+    Reflect::set(&location, &"start".into(), &(start as f64).into())?;
+    Reflect::set(
+        &location,
+        &"end".into(),
+        &((start + text.encode_utf16().count()) as f64).into(),
+    )?;
+    let token = Object::new();
+    Reflect::set(&token, &"loc".into(), &location)?;
+    Reflect::set(&token, &"text".into(), &text.into())?;
+    Ok(token.into())
+}
+
+fn strict_mode(value: &JsValue) -> StrictMode {
+    match value.as_bool() {
+        Some(true) => StrictMode::Error,
+        Some(false) => StrictMode::Ignore,
+        None => match value.as_string().as_deref() {
+            Some("error") => StrictMode::Error,
+            Some("ignore") => StrictMode::Ignore,
+            _ => StrictMode::Warn,
+        },
+    }
 }
 
 fn js_error(message: &str) -> JsValue {
@@ -68,7 +123,7 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
     if options.is_undefined() || options.is_null() {
         return Ok(JsSettings {
             settings: Settings::default(),
-            output_specified: false,
+            exception: None,
         });
     }
 
@@ -112,7 +167,7 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
     };
 
     let mut settings = Settings::default();
-    let mut output_specified = false;
+    let mut exception = None;
 
     if let Some(display_mode) = opt_bool("displayMode")? {
         settings.display_mode = display_mode;
@@ -202,9 +257,31 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
                 }
             };
             settings.strict = StrictSetting::Mode(strict_mode);
+        } else if let Some(callback) = strict_value.dyn_ref::<Function>() {
+            let callback = callback.clone();
+            let pending = Rc::new(RefCell::new(None));
+            exception = Some(Rc::clone(&pending));
+            settings.strict =
+                StrictSetting::WebFunction(Rc::new(move |code, message, token, report| {
+                    if pending.borrow().is_some() {
+                        return StrictMode::Error;
+                    }
+                    let result = strict_token(token).and_then(|token| {
+                        callback.call3(&JsValue::UNDEFINED, &code.into(), &message.into(), &token)
+                    });
+                    match result {
+                        Ok(value) => strict_mode(&value),
+                        Err(error) => {
+                            if report {
+                                pending.replace(Some(error));
+                            }
+                            StrictMode::Error
+                        }
+                    }
+                }));
         } else {
             return Err(js_error(
-                "option 'strict' must be a boolean or one of: 'ignore' | 'warn' | 'error'",
+                "option 'strict' must be a function, a boolean, or one of: 'ignore' | 'warn' | 'error'",
             ));
         }
     }
@@ -229,7 +306,6 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
                 )));
             }
         };
-        output_specified = true;
     }
 
     let macros_value = get("macros")?;
@@ -262,7 +338,7 @@ fn parse_js_options(options: JsValue) -> Result<JsSettings, JsValue> {
 
     Ok(JsSettings {
         settings,
-        output_specified,
+        exception,
     })
 }
 
@@ -280,51 +356,36 @@ fn element_from_js(element: JsValue) -> Result<web_sys::Element, JsValue> {
         .map_err(|_| js_error("katex.render: element must be a DOM Element"))
 }
 
-fn normalize_settings(parsed: JsSettings, default_output: Option<OutputFormat>) -> Settings {
-    let mut settings = parsed.settings;
-    if !parsed.output_specified
-        && let Some(output) = default_output
-    {
-        settings.output = output;
-    }
-    settings
-}
-
 /// Exported as `katex.render`.
 #[wasm_bindgen(js_name = render)]
 pub fn render(tex: &str, element: JsValue, options: JsValue) -> Result<(), JsValue> {
     let element = element_from_js(element)?;
     let parsed = parse_js_options(options)?;
-    let settings = normalize_settings(parsed, Some(OutputFormat::HtmlAndMathml));
-
     let node: web_sys::Node = element.unchecked_into();
-    core::render(get_context(), tex, &node, &settings).map_err(map_parse_error)
+    parsed.run(|settings| core::render(get_context(), tex, &node, settings))
 }
 
 /// Exported as `katex.renderToString`.
 #[wasm_bindgen(js_name = renderToString)]
 pub fn render_to_string(tex: &str, options: JsValue) -> Result<String, JsValue> {
     let parsed = parse_js_options(options)?;
-    let settings = normalize_settings(parsed, Some(OutputFormat::HtmlAndMathml));
-    core::render_to_string(get_context(), tex, &settings).map_err(map_parse_error)
+    parsed.run(|settings| core::render_to_string(get_context(), tex, settings))
 }
 
 /// Exported as `katex.renderToHTML`.
 #[wasm_bindgen(js_name = renderToHTML)]
 pub fn render_to_html(tex: &str, options: JsValue) -> Result<String, JsValue> {
-    let parsed = parse_js_options(options)?;
-    let mut settings = parsed.settings;
-    settings.output = OutputFormat::Html;
-    core::render_to_string(get_context(), tex, &settings).map_err(map_parse_error)
+    let mut parsed = parse_js_options(options)?;
+    parsed.settings.output = OutputFormat::Html;
+    parsed.run(|settings| core::render_to_string(get_context(), tex, settings))
 }
 
 /// Exported as `katex.renderToMathML`.
 #[wasm_bindgen(js_name = renderToMathML)]
 pub fn render_to_mathml(tex: &str, options: JsValue) -> Result<String, JsValue> {
-    let parsed = parse_js_options(options)?;
-    let mut settings = parsed.settings;
-    settings.output = OutputFormat::Mathml;
-    core::render_to_string(get_context(), tex, &settings).map_err(map_parse_error)
+    let mut parsed = parse_js_options(options)?;
+    parsed.settings.output = OutputFormat::Mathml;
+    parsed.run(|settings| core::render_to_string(get_context(), tex, settings))
 }
 
 /// Exported as `katex.version`.

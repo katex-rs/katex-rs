@@ -17,10 +17,7 @@ use crate::options::Options;
 use crate::parser::parse_node::{NodeType, ParseNode, ParseNodeAccent, ParseNodeTextOrd};
 use crate::stretchy::{math_ml_node, svg_span};
 use crate::types::ClassList;
-use crate::types::{
-    ArgType, CssProperty, CssStyle, ErrorLocationProvider, Mode, ParseError, ParseErrorKind,
-    TokenText,
-};
+use crate::types::{ArgType, CssProperty, CssStyle, Mode, ParseError, ParseErrorKind, TokenText};
 use crate::units::make_em;
 use crate::{KatexContext, build_html, build_mathml};
 use phf::phf_set;
@@ -127,7 +124,7 @@ pub fn define_accent(ctx: &mut KatexContext) {
                         "LaTeX's accent {} works only in text mode",
                         context.func_name
                     ),
-                    context.token.map(|t| t as &dyn ErrorLocationProvider),
+                    None,
                 )?;
                 Mode::Text
             } else {

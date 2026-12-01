@@ -1,6 +1,8 @@
 use core::cell::RefCell;
 use core::fmt;
 
+#[cfg(all(target_arch = "wasm32", feature = "wasm"))]
+use alloc::rc::Rc;
 use alloc::sync::Arc;
 use bon::bon;
 
@@ -336,11 +338,11 @@ impl Settings {
             // A failing strict predicate selects LaTeX behavior rather than
             // unwinding the parser. Reporting callbacks still propagate errors.
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.strict.resolve(error_code, error_msg, token)
+                self.strict.resolve(error_code, error_msg, token, false)
             }))
             .unwrap_or(StrictMode::Error)
         } else {
-            self.strict.resolve(error_code, error_msg, token)
+            self.strict.resolve(error_code, error_msg, token, false)
         };
         match behavior {
             StrictMode::Ignore => false,
@@ -435,6 +437,12 @@ pub enum StrictReturn {
 pub type StrictFunction =
     dyn Fn(&str, &str, Option<&dyn ErrorLocationProvider>) -> Option<StrictReturn> + Send + Sync;
 
+/// JS callbacks are bound to their own realm. The last argument distinguishes
+/// reports (exceptions propagate) from predicates (exceptions select strict behavior).
+#[cfg(all(target_arch = "wasm32", feature = "wasm"))]
+pub type WebStrictFunction =
+    dyn Fn(&str, &str, Option<&dyn ErrorLocationProvider>, bool) -> StrictMode;
+
 /// Configuration for strict mode behavior in KaTeX parsing and rendering.
 ///
 /// This enum allows flexible configuration of how KaTeX handles non-standard
@@ -476,6 +484,9 @@ pub enum StrictSetting {
     /// - `Some(StrictReturn)` to specify strictness behavior.
     /// - `None` to fall back to default behavior.
     Function(Arc<StrictFunction>),
+    /// A callback owned by the current JS render invocation.
+    #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
+    WebFunction(Rc<WebStrictFunction>),
 }
 
 impl fmt::Debug for StrictSetting {
@@ -484,6 +495,8 @@ impl fmt::Debug for StrictSetting {
             Self::Mode(m) => write!(f, "StrictSetting::Mode({m:?})"),
             Self::Bool(b) => write!(f, "StrictSetting::Bool({b})"),
             Self::Function(_) => write!(f, "StrictSetting::Function(<fn>)"),
+            #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
+            Self::WebFunction(_) => f.write_str("StrictSetting::WebFunction(<fn>)"),
         }
     }
 }
@@ -517,11 +530,18 @@ impl StrictSetting {
         code: &str,
         message: &str,
         token: Option<&dyn ErrorLocationProvider>,
+        #[cfg_attr(
+            not(all(target_arch = "wasm32", feature = "wasm")),
+            allow(unused_variables)
+        )]
+        report: bool,
     ) -> StrictMode {
         match self {
             Self::Mode(mode) => *mode,
             Self::Bool(true) => StrictMode::Error,
             Self::Bool(false) => StrictMode::Ignore,
+            #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
+            Self::WebFunction(f) => f(code, message, token, report),
             Self::Function(f) => match f(code, message, token) {
                 Some(StrictReturn::Mode(mode)) => mode,
                 Some(StrictReturn::Bool(true)) => StrictMode::Error,
@@ -537,7 +557,7 @@ impl StrictSetting {
         error_msg: &str,
         token: Option<&dyn ErrorLocationProvider>,
     ) -> Result<(), ParseError> {
-        match self.resolve(error_code, error_msg, token) {
+        match self.resolve(error_code, error_msg, token, true) {
             StrictMode::Ignore => Ok(()),
             StrictMode::Error => {
                 let kind = ParseErrorKind::StrictModeError {
@@ -564,6 +584,8 @@ impl PartialEq for StrictSetting {
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Mode(a), Self::Mode(b)) => a == b,
             (Self::Function(a), Self::Function(b)) => Arc::ptr_eq(a, b),
+            #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
+            (Self::WebFunction(a), Self::WebFunction(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }
