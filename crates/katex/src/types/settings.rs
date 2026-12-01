@@ -211,7 +211,7 @@ impl Settings {
     /// - `macros`: Empty map
     /// - `min_rule_thickness`: `0.0`
     /// - `color_is_text_color`: `false`
-    /// - `strict`: StrictSetting::Mode(StrictMode::Ignore)
+    /// - `strict`: StrictSetting::Mode(StrictMode::Warn)
     /// - `trust`: TrustSetting::Bool(false)
     /// - `max_size`: `f64::INFINITY`
     /// - `max_expand`: `1000`
@@ -297,33 +297,13 @@ impl Settings {
     /// # Error Handling
     /// Errors include the error code and message, with optional location
     /// information from the token for precise error reporting.
-    #[expect(clippy::print_stderr)]
     pub fn report_nonstrict(
         &self,
         error_code: &str,
         error_msg: &str,
         token: Option<&dyn ErrorLocationProvider>,
     ) -> Result<(), ParseError> {
-        match self.resolve_strict(error_code, error_msg, token) {
-            StrictMode::Ignore => Ok(()),
-            StrictMode::Error => {
-                let kind = ParseErrorKind::StrictModeError {
-                    message: error_msg.to_owned(),
-                    code: error_code.to_owned(),
-                };
-                if let Some(t) = token {
-                    Err(ParseError::with_token(kind, t))
-                } else {
-                    Err(ParseError::new(kind))
-                }
-            }
-            StrictMode::Warn => {
-                eprintln!(
-                    "LaTeX-incompatible input and strict mode is set to 'warn': {error_msg} [{error_code}]"
-                );
-                Ok(())
-            }
-        }
+        self.strict.report(error_code, error_msg, token)
     }
 
     /// Determines whether strict (LaTeX-adhering) behavior should be enforced.
@@ -346,20 +326,27 @@ impl Settings {
     /// In warn mode, this method logs the warning but returns `false` to
     /// indicate that processing should continue rather than fail.
     #[must_use]
-    #[expect(clippy::print_stderr)]
     pub fn use_strict_behavior(
         &self,
         error_code: &str,
         error_msg: &str,
         token: Option<&dyn ErrorLocationProvider>,
     ) -> bool {
-        match self.resolve_strict_catch(error_code, error_msg, token) {
+        let behavior = if matches!(self.strict, StrictSetting::Function(_)) {
+            // A failing strict predicate selects LaTeX behavior rather than
+            // unwinding the parser. Reporting callbacks still propagate errors.
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.strict.resolve(error_code, error_msg, token)
+            }))
+            .unwrap_or(StrictMode::Error)
+        } else {
+            self.strict.resolve(error_code, error_msg, token)
+        };
+        match behavior {
             StrictMode::Ignore => false,
             StrictMode::Error => true,
             StrictMode::Warn => {
-                eprintln!(
-                    "LaTeX-incompatible input and strict mode is set to 'warn': {error_msg} [{error_code}]"
-                );
+                warn_nonstrict(error_code, error_msg);
                 false
             }
         }
@@ -403,76 +390,6 @@ impl Settings {
         match &self.trust {
             TrustSetting::Bool(b) => *b,
             TrustSetting::Function(f) => f(context).unwrap_or(false),
-        }
-    }
-
-    /// Helper: resolve strict setting into a concrete mode. Any boolean true
-    /// maps to Error, boolean false maps to Ignore.
-    fn resolve_strict(
-        &self,
-        error_code: &str,
-        error_msg: &str,
-        token: Option<&dyn ErrorLocationProvider>,
-    ) -> StrictMode {
-        match &self.strict {
-            StrictSetting::Mode(m) => *m,
-            StrictSetting::Bool(b) => {
-                if *b {
-                    StrictMode::Error
-                } else {
-                    StrictMode::Ignore
-                }
-            }
-            StrictSetting::Function(f) => match f(error_code, error_msg, token) {
-                Some(StrictReturn::Mode(m)) => m,
-                Some(StrictReturn::Bool(b)) => {
-                    if b {
-                        StrictMode::Error
-                    } else {
-                        StrictMode::Ignore
-                    }
-                }
-                None => StrictMode::Ignore,
-            },
-        }
-    }
-
-    /// Helper variant for use_strict_behavior: if the function errors, treat as
-    /// Error.
-    fn resolve_strict_catch(
-        &self,
-        error_code: &str,
-        error_msg: &str,
-        token: Option<&dyn ErrorLocationProvider>,
-    ) -> StrictMode {
-        match &self.strict {
-            StrictSetting::Mode(m) => *m,
-            StrictSetting::Bool(b) => {
-                if *b {
-                    StrictMode::Error
-                } else {
-                    StrictMode::Ignore
-                }
-            }
-            StrictSetting::Function(func) => {
-                // Mimic JS semantics: if function panics, treat as "error".
-                let f = Arc::clone(func);
-                let error_code = error_code.to_owned();
-                let error_msg = error_msg.to_owned();
-                let token_ref = token;
-                let res = f(&error_code, &error_msg, token_ref);
-                match res {
-                    Some(StrictReturn::Mode(m)) => m,
-                    Some(StrictReturn::Bool(b)) => {
-                        if b {
-                            StrictMode::Error
-                        } else {
-                            StrictMode::Ignore
-                        }
-                    }
-                    None => StrictMode::Ignore,
-                }
-            }
         }
     }
 }
@@ -571,9 +488,90 @@ impl fmt::Debug for StrictSetting {
     }
 }
 
+fn warn_nonstrict(error_code: &str, error_msg: &str) {
+    #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
+    {
+        #[wasm_bindgen]
+        extern "C" {
+            #[wasm_bindgen(js_namespace = console, js_name = warn)]
+            fn warn(message: &str);
+        }
+        warn(&format!(
+            "LaTeX-incompatible input and strict mode is set to 'warn': {error_msg} [{error_code}]"
+        ));
+    }
+    #[cfg(not(all(target_arch = "wasm32", feature = "wasm")))]
+    {
+        #[expect(clippy::print_stderr)]
+        {
+            eprintln!(
+                "LaTeX-incompatible input and strict mode is set to 'warn': {error_msg} [{error_code}]"
+            );
+        }
+    }
+}
+
+impl StrictSetting {
+    fn resolve(
+        &self,
+        code: &str,
+        message: &str,
+        token: Option<&dyn ErrorLocationProvider>,
+    ) -> StrictMode {
+        match self {
+            Self::Mode(mode) => *mode,
+            Self::Bool(true) => StrictMode::Error,
+            Self::Bool(false) => StrictMode::Ignore,
+            Self::Function(f) => match f(code, message, token) {
+                Some(StrictReturn::Mode(mode)) => mode,
+                Some(StrictReturn::Bool(true)) => StrictMode::Error,
+                Some(StrictReturn::Bool(false)) => StrictMode::Ignore,
+                None => StrictMode::Warn,
+            },
+        }
+    }
+
+    pub(crate) fn report(
+        &self,
+        error_code: &str,
+        error_msg: &str,
+        token: Option<&dyn ErrorLocationProvider>,
+    ) -> Result<(), ParseError> {
+        match self.resolve(error_code, error_msg, token) {
+            StrictMode::Ignore => Ok(()),
+            StrictMode::Error => {
+                let kind = ParseErrorKind::StrictModeError {
+                    message: error_msg.to_owned(),
+                    code: error_code.to_owned(),
+                };
+                if let Some(t) = token {
+                    Err(ParseError::with_token(kind, t))
+                } else {
+                    Err(ParseError::new(kind))
+                }
+            }
+            StrictMode::Warn => {
+                warn_nonstrict(error_code, error_msg);
+                Ok(())
+            }
+        }
+    }
+}
+
+impl PartialEq for StrictSetting {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::Mode(a), Self::Mode(b)) => a == b,
+            (Self::Function(a), Self::Function(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
 impl Default for StrictSetting {
     fn default() -> Self {
-        Self::Mode(StrictMode::Ignore)
+        Self::Mode(StrictMode::Warn)
     }
 }
 

@@ -587,6 +587,19 @@ pub fn make_symbol(
         |lookup| (lookup.metrics, lookup.value.to_string()),
     );
 
+    if metrics.is_none()
+        && let Some(options) = options
+    {
+        let mode = match mode {
+            Mode::Math => "math",
+            Mode::Text => "text",
+        };
+        options.strict.report(
+            "symbolNotInFont",
+            &format!("No character metrics for '{value}' in style '{font_name}' and mode '{mode}'"),
+            None,
+        )?;
+    }
     let (height, depth, italic, skew, width) = metrics.map_or((0.0, 0.0, 0.0, 0.0, 0.0), |m| {
         let italic = if mode == Mode::Text || options.as_ref().is_some_and(|o| o.font == "mathit") {
             0.0

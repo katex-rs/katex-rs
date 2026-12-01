@@ -35,6 +35,7 @@ fn options_from_settings(settings: &Settings) -> Options {
         size_multiplier: settings.size_multiplier,
         max_size: settings.max_size,
         min_rule_thickness: settings.min_rule_thickness,
+        strict: settings.strict.clone(),
     }
 }
 

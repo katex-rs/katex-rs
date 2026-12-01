@@ -6,6 +6,7 @@
 //! different properties when recursing through the parsing process.
 
 use crate::style::TEXT;
+use crate::types::StrictSetting;
 use crate::{
     font_metrics::{FONT_METRICS, FontMetrics},
     style::Style,
@@ -129,6 +130,8 @@ pub struct Options {
     pub max_size: f64,
     /// Minimum rule thickness
     pub min_rule_thickness: f64,
+    /// Policy for rendering symbols without font metrics.
+    pub strict: StrictSetting,
 }
 
 #[bon]
@@ -147,6 +150,7 @@ impl Options {
         font_shape: Option<FontShape>,
         max_size: f64,
         min_rule_thickness: f64,
+        strict: Option<StrictSetting>,
     ) -> Self {
         let size = size.unwrap_or(Self::BASESIZE);
         let multiplier_idx = cmp::min(size, SIZE_MULTIPLIERS.len());
@@ -164,6 +168,7 @@ impl Options {
             size_multiplier,
             max_size,
             min_rule_thickness,
+            strict: strict.unwrap_or_default(),
         }
     }
 }
@@ -183,6 +188,7 @@ impl Default for Options {
             size_multiplier: SIZE_MULTIPLIERS[Self::BASESIZE - 1],
             max_size: 1000.0,
             min_rule_thickness: 0.04,
+            strict: StrictSetting::default(),
         }
     }
 }

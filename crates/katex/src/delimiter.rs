@@ -230,6 +230,7 @@ fn make_glyph_span(
     symbol: &str,
     font: &str,
     mode: Mode,
+    options: &Options,
 ) -> Result<VListChild, ParseError> {
     let size_classes = if font == "Size1-Regular" {
         &["delimsizinginner", "delim-size1"]
@@ -242,7 +243,7 @@ fn make_glyph_span(
         vec![
             make_span(
                 ClassList::Empty,
-                vec![make_symbol(ctx, symbol, font, mode, None, ClassList::Empty)?.into()],
+                vec![make_symbol(ctx, symbol, font, mode, Some(options), ClassList::Empty)?.into()],
                 None,
                 None,
             )
@@ -521,7 +522,7 @@ pub fn make_stacked_delim<T: Into<ClassList>>(
     if svg_label.is_empty() {
         // Stack glyphs
         // Start by adding the bottom symbol
-        stack.push(make_glyph_span(ctx, &bottom, &font, mode)?);
+        stack.push(make_glyph_span(ctx, &bottom, &font, mode, options)?);
         stack.push(VListChild::Kern(VListKern { size: -LAP_IN_EMS })); // overlap
 
         if middle.is_none() {
@@ -543,7 +544,7 @@ pub fn make_stacked_delim<T: Into<ClassList>>(
             // Now insert the middle of the brace.
             stack.push(VListChild::Kern(VListKern { size: -LAP_IN_EMS }));
             if let Some(middle_sym) = &middle {
-                stack.push(make_glyph_span(ctx, middle_sym, &font, mode)?);
+                stack.push(make_glyph_span(ctx, middle_sym, &font, mode, options)?);
             }
             stack.push(VListChild::Kern(VListKern { size: -LAP_IN_EMS }));
             stack.push(make_inner(ctx, &repeat, inner_height, options)?);
@@ -551,7 +552,7 @@ pub fn make_stacked_delim<T: Into<ClassList>>(
 
         // Add the top symbol
         stack.push(VListChild::Kern(VListKern { size: -LAP_IN_EMS }));
-        stack.push(make_glyph_span(ctx, &top, &font, mode)?);
+        stack.push(make_glyph_span(ctx, &top, &font, mode, options)?);
     } else {
         // Instead of stacking glyphs, create a single SVG.
         let mid_height = real_height_total - top_height_total - bottom_height_total;
