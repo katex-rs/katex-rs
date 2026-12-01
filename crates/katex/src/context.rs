@@ -200,6 +200,7 @@ impl Default for KatexContext {
         functions::define_text(&mut ctx);
         functions::define_underline(&mut ctx);
         functions::define_vcenter(&mut ctx);
+        functions::define_reflectbox(&mut ctx);
         functions::define_verb(&mut ctx);
         functions::define_pmb(&mut ctx);
         functions::define_font(&mut ctx);

@@ -859,6 +859,8 @@ pub const BUILTIN_MACROS: phf::Map<&str, MacroDefinition> = phf_map! {
     "\\lBrace" => MacroDefinition::StaticStr("\\html@mathml{\\mathopen{\\{\\mkern-3.2mu[}}{\\mathopen{\\char`\u{2983}}}"),
     "\\rBrace" => MacroDefinition::StaticStr("\\html@mathml{\\mathclose{]\\mkern-3.2mu\\}}}{\\mathclose{\\char`\u{2984}}}"),
 
+    "\u{21a4}" => MacroDefinition::StaticStr("\\mapsfrom"),
+    "\\mapsfrom" => MacroDefinition::StaticStr("\\html@mathml{\\mathrel{\\mathreflectbox{\\mapsto}}}{\\mathrel{\\char`\u{21a4}}}"),
     "\u{2983}" => MacroDefinition::StaticStr("\\lBrace"), // blackboard bold {
     "\u{2984}" => MacroDefinition::StaticStr("\\rBrace"), // blackboard bold }
 

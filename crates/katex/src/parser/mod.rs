@@ -1122,17 +1122,16 @@ impl<'a> Parser<'a> {
     fn parse_url_group(&mut self, optional: bool) -> Result<Option<ParseNode>, ParseError> {
         // Set catcode for % to active character (13) and ~ to other character
         // (12) This follows hyperref package behavior
+        let percent = self.gullet.get_catcode('%').unwrap_or(14);
+        let tilde = self.gullet.get_catcode('~').unwrap_or(13);
         self.gullet.set_catcode('%', 13); // active character
         self.gullet.set_catcode('~', 12); // other character
 
-        let res = self.parse_string_group("url", optional)?;
+        let res = self.parse_string_group("url", optional);
+        self.gullet.set_catcode('%', percent);
+        self.gullet.set_catcode('~', tilde);
 
-        // Reset catcode for % to comment character (14) and ~ to active
-        // character (13)
-        self.gullet.set_catcode('%', 14); // comment character
-        self.gullet.set_catcode('~', 13); // active character
-
-        let Some(tok) = res else { return Ok(None) };
+        let Some(tok) = res? else { return Ok(None) };
         let mut url = String::new();
         let mut chars = tok.text.as_str().chars().peekable();
         while let Some(c) = chars.next() {
@@ -1186,7 +1185,7 @@ impl<'a> Parser<'a> {
     /// Parse a group when the mode is changing or type-specific
     fn parse_group_of_type(
         &mut self,
-        name: &str,
+        func: &str,
         arg_type: Option<&ArgType>,
         optional: bool,
     ) -> Result<Option<ParseNode>, ParseError> {
@@ -1211,7 +1210,14 @@ impl<'a> Parser<'a> {
                     })))
                 }),
             Some(ArgType::Raw) => {
-                let token = self.parse_string_group("raw", optional)?;
+                // A comment before the argument is still a comment. Within
+                // the raw value (e.g. a CSS percentage), keep it literally.
+                self.gullet.consume_spaces()?;
+                let percent = self.gullet.get_catcode('%').unwrap_or(14);
+                self.gullet.set_catcode('%', 12);
+                let token = self.parse_string_group("raw", optional);
+                self.gullet.set_catcode('%', percent);
+                let token = token?;
                 if let Some(t) = token {
                     Ok(Some(ParseNode::Raw(parse_node::ParseNodeRaw {
                         mode: Mode::Text,
@@ -1228,13 +1234,14 @@ impl<'a> Parser<'a> {
                         ParseErrorKind::PrimitiveArgumentCannotBeOptional,
                     ));
                 }
-                if let Some(group) = self.parse_group(name, None)? {
+                let context = format!("argument to '{func}'");
+                if let Some(group) = self.parse_group(&context, None)? {
                     Ok(Some(group))
                 } else {
                     let token = self.fetch()?;
                     Err(ParseError::with_token(
                         ParseErrorKind::ExpectedGroupAs {
-                            context: name.to_owned(),
+                            context,
                         },
                         token,
                     ))
@@ -1674,7 +1681,6 @@ impl<'a> Parser<'a> {
         let mut args = Vec::with_capacity(func_data.num_args());
         let mut opt_args = Vec::with_capacity(num_optional);
 
-        let arg_context = format!("argument to '{func}'");
         let is_sqrt = func_data.node_type() == Some(&NodeType::Sqrt);
 
         for i in 0..total_args {
@@ -1690,7 +1696,7 @@ impl<'a> Parser<'a> {
                 arg_type.copied()
             };
 
-            let arg = self.parse_group_of_type(&arg_context, arg_type.as_ref(), is_optional)?;
+            let arg = self.parse_group_of_type(func, arg_type.as_ref(), is_optional)?;
 
             if is_optional {
                 opt_args.push(arg);

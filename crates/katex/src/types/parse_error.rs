@@ -537,6 +537,7 @@ impl ErrorLocationProvider for AnyParseNode {
             Self::Sqrt(node) => node.loc.as_ref(),
             Self::Underline(node) => node.loc.as_ref(),
             Self::Vcenter(node) => node.loc.as_ref(),
+            Self::Reflectbox(node) => node.loc.as_ref(),
             Self::XArrow(node) => node.loc.as_ref(),
         }
     }

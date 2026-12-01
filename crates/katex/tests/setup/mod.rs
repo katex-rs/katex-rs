@@ -378,6 +378,10 @@ pub fn strip_positions(nodes: &mut [ParseNode]) {
                 parse_node_vcenter.loc = None;
                 strip_positions_single(&mut parse_node_vcenter.body);
             }
+            katex::parser::parse_node::AnyParseNode::Reflectbox(node) => {
+                node.loc = None;
+                strip_positions_single(&mut node.body);
+            }
             katex::parser::parse_node::AnyParseNode::XArrow(parse_node_xarrow) => {
                 parse_node_xarrow.loc = None;
                 if let Some(body) = &mut parse_node_xarrow.body {

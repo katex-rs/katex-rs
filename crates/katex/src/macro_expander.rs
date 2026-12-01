@@ -80,6 +80,10 @@ impl<'a> MacroExpander<'a> {
         self.lexer.set_catcode(char, code);
     }
 
+    pub(crate) fn get_catcode(&self, ch: char) -> Option<u8> {
+        self.lexer.get_catcode(ch)
+    }
+
     /// Add a token to the stack
     pub fn push_token(&mut self, token: Token) {
         self.stack.push(token);

@@ -251,6 +251,8 @@ pub enum AnyParseNode {
     Smash(ParseNodeSmash),
     /// Vertically centered content (\vcenter{...}).
     Vcenter(ParseNodeVcenter),
+    /// Horizontally reflected content.
+    Reflectbox(ParseNodeReflectbox),
     #[strum_discriminants(strum(serialize = "x-arrow"))]
     /// Extensible arrows with labels (\xleftarrow{...}, \xrightarrow{...}).
     XArrow(ParseNodeXArrow),
@@ -360,6 +362,7 @@ impl AnyParseNode {
             Self::Sizing(node) => node.mode,
             Self::Smash(node) => node.mode,
             Self::Vcenter(node) => node.mode,
+            Self::Reflectbox(node) => node.mode,
             Self::XArrow(node) => node.mode,
         }
     }
@@ -2578,6 +2581,17 @@ pub struct ParseNodeVcenter {
     /// Optional source location for error reporting
     pub loc: Option<SourceLocation>,
     /// The content to be vertically centered
+    pub body: Box<AnyParseNode>,
+}
+
+/// The body of a reflected text box or math expression.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParseNodeReflectbox {
+    /// The parsing mode of the command.
+    pub mode: Mode,
+    /// Optional source location.
+    pub loc: Option<SourceLocation>,
+    /// Content whose HTML box is mirrored horizontally.
     pub body: Box<AnyParseNode>,
 }
 

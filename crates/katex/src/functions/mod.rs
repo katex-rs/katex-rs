@@ -66,6 +66,7 @@ mod overline;
 mod phantom;
 mod pmb;
 mod raisebox;
+mod reflectbox;
 mod relax;
 mod rule;
 mod sizing;
@@ -894,6 +895,8 @@ pub use vcenter::define_vcenter;
 ///
 /// - [`define_vcenter`] for vertical centering.
 pub use raisebox::define_raisebox;
+
+pub use reflectbox::define_reflectbox;
 
 /// Registers lap functions (\mathllap, \mathrlap, \mathclap) in the KaTeX
 /// context.

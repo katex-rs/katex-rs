@@ -218,16 +218,18 @@ pub fn parse_array(
             "\\end" => {
                 end_row(parser)?;
                 // Arrays terminate newlines with `\crcr` which consumes a `\cr`
-                // if the last line is empty.  However, AMS
-                // environments keep the empty row if it's the
-                // only one. NOTE: Currently, `cell` is the last
-                // item added into `row`.
+                // if the last line is empty. Keep an AMS row carrying an
+                // explicit tag or an automatic equation number.
                 if row_immut.len() == 1
                     && let ParseNode::Styling(styling) = cell
                     && styling.body.len() == 1
                     && let ParseNode::OrdGroup(ordgroup) = &styling.body[0]
                     && ordgroup.body.is_empty()
                     && (body.len() > 1 || !config.empty_single_row.unwrap_or(false))
+                    && !tags
+                        .as_ref()
+                        .and_then(|tags| tags.last())
+                        .is_some_and(ParseNodeArrayTag::is_true)
                 {
                     body.pop();
                 }
