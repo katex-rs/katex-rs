@@ -5,8 +5,8 @@ use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use katex::Settings;
 use katex::macros::MacroDefinition;
+use katex::{Settings, StrictMode, StrictSetting};
 use serde::Deserialize;
 
 pub const TESTS_TO_RUN: [&str; 7] = [
@@ -93,7 +93,12 @@ pub fn load_case_definitions() -> Result<Vec<CaseDefinition>, Box<dyn Error>> {
 }
 
 pub fn build_settings(display_mode: bool, macros: &HashMap<String, String>) -> Settings {
-    let settings = Settings::builder().display_mode(display_mode).build();
+    // Units intentionally mixes math and text units. Measure rendering,
+    // not warning writes to a terminal whose speed varies by runner.
+    let settings = Settings::builder()
+        .display_mode(display_mode)
+        .strict(StrictSetting::Mode(StrictMode::Ignore))
+        .build();
 
     if !macros.is_empty() {
         let mut slots = settings.macros.borrow_mut();
