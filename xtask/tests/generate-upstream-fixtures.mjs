@@ -32,6 +32,7 @@ const expressions = [
   String.raw`\sqrt[3]{x}+\overline{x}+\underline{y}+\mathllap{z}`,
   String.raw`x\\y\tag{1}`, String.raw`\vec{x}+\Huge y`,
   String.raw`\frac{\mathrlap{x}+\mathclap{a}}{1}`,
+  String.raw`{\scriptstyle\color{blue}\phase{-78.2^\circ}}`,
 ];
 // MathML regressions found by comparing the screenshot dataset to upstream.
 const mathmlExpressions = [

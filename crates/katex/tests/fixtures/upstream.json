@@ -1071,6 +1071,30 @@
       "expected": "<span class=\"katex\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><semantics><mrow><mfrac><mrow><mpadded width=\"0px\"><mi>x</mi></mpadded><mo>+</mo><mpadded lspace=\"-0.5width\" width=\"0px\"><mi>a</mi></mpadded></mrow><mn>1</mn></mfrac></mrow><annotation encoding=\"application/x-tex\">\\frac{\\mathrlap{x}+\\mathclap{a}}{1}</annotation></semantics></math></span>"
     },
     {
+      "expression": "{\\scriptstyle\\color{blue}\\phase{-78.2^\\circ}}",
+      "output": "html",
+      "displayMode": false,
+      "expected": "<span class=\"katex\"><span class=\"katex-html\" aria-hidden=\"true\"><span class=\"katex-base\"><span class=\"katex-strut\" style=\"height:0.7931em;vertical-align:-0.2692em;\"></span><span class=\"mord\"><span class=\"mord mtight katex-sizing reset-size6 size3\" style=\"color:blue;\"><span class=\"vlist-t vlist-t2\"><span class=\"vlist-r\"><span class=\"vlist\" style=\"height:0.7485em;\"><span style=\"top:-2.7485em;\"><span class=\"pstrut\" style=\"height:2.7485em;\"></span><span class=\"mord mtight\" style=\"color:blue;padding-left:0.6522em;\"><span class=\"mord mtight\" style=\"color:blue;\">−</span><span class=\"mord mtight\" style=\"color:blue;\">78.</span><span class=\"mord mtight\" style=\"color:blue;\"><span class=\"mord mtight\" style=\"color:blue;\">2</span><span class=\"msupsub\"><span class=\"vlist-t\"><span class=\"vlist-r\"><span class=\"vlist\" style=\"height:0.7485em;\"><span style=\"top:-2.931em;margin-right:0.0714em;\"><span class=\"pstrut\" style=\"height:2.5em;\"></span><span class=\"katex-sizing reset-size3 size1 mtight\" style=\"color:blue;\"><span class=\"mbin mtight\" style=\"color:blue;\">∘</span></span></span></span></span></span></span></span></span></span><span class=\"svg-align\" style=\"top:-2.3639em;\"><span class=\"pstrut\" style=\"height:2.7485em;\"></span><span class=\"hide-tail mtight\" style=\"color:blue;height:1.133em;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400em\" height=\"1.133em\" viewBox=\"0 0 400000 1133\" preserveAspectRatio=\"xMinYMin slice\"><path d=\"M400000 1133 H0 L566.5 0 l65 45 L145 1053 H400000z\"/></svg></span></span></span><span class=\"vlist-s\">​</span></span><span class=\"vlist-r\"><span class=\"vlist\" style=\"height:0.3845em;\"><span></span></span></span></span></span></span></span></span></span>"
+    },
+    {
+      "expression": "{\\scriptstyle\\color{blue}\\phase{-78.2^\\circ}}",
+      "output": "mathml",
+      "displayMode": false,
+      "expected": "<span class=\"katex\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\"><semantics><mrow><mstyle scriptlevel=\"1\" displaystyle=\"false\"><mstyle mathcolor=\"blue\"><menclose notation=\"phasorangle\"><mrow><mo>−</mo><msup><mn>78.2</mn><mo>∘</mo></msup></mrow></menclose></mstyle></mstyle></mrow><annotation encoding=\"application/x-tex\">{\\scriptstyle\\color{blue}\\phase{-78.2^\\circ}}</annotation></semantics></math></span>"
+    },
+    {
+      "expression": "{\\scriptstyle\\color{blue}\\phase{-78.2^\\circ}}",
+      "output": "html",
+      "displayMode": true,
+      "expected": "<span class=\"katex-display\"><span class=\"katex\"><span class=\"katex-html\" aria-hidden=\"true\"><span class=\"katex-base\"><span class=\"katex-strut\" style=\"height:0.7931em;vertical-align:-0.2692em;\"></span><span class=\"mord\"><span class=\"mord mtight katex-sizing reset-size6 size3\" style=\"color:blue;\"><span class=\"vlist-t vlist-t2\"><span class=\"vlist-r\"><span class=\"vlist\" style=\"height:0.7485em;\"><span style=\"top:-2.7485em;\"><span class=\"pstrut\" style=\"height:2.7485em;\"></span><span class=\"mord mtight\" style=\"color:blue;padding-left:0.6522em;\"><span class=\"mord mtight\" style=\"color:blue;\">−</span><span class=\"mord mtight\" style=\"color:blue;\">78.</span><span class=\"mord mtight\" style=\"color:blue;\"><span class=\"mord mtight\" style=\"color:blue;\">2</span><span class=\"msupsub\"><span class=\"vlist-t\"><span class=\"vlist-r\"><span class=\"vlist\" style=\"height:0.7485em;\"><span style=\"top:-2.931em;margin-right:0.0714em;\"><span class=\"pstrut\" style=\"height:2.5em;\"></span><span class=\"katex-sizing reset-size3 size1 mtight\" style=\"color:blue;\"><span class=\"mbin mtight\" style=\"color:blue;\">∘</span></span></span></span></span></span></span></span></span></span><span class=\"svg-align\" style=\"top:-2.3639em;\"><span class=\"pstrut\" style=\"height:2.7485em;\"></span><span class=\"hide-tail mtight\" style=\"color:blue;height:1.133em;\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400em\" height=\"1.133em\" viewBox=\"0 0 400000 1133\" preserveAspectRatio=\"xMinYMin slice\"><path d=\"M400000 1133 H0 L566.5 0 l65 45 L145 1053 H400000z\"/></svg></span></span></span><span class=\"vlist-s\">​</span></span><span class=\"vlist-r\"><span class=\"vlist\" style=\"height:0.3845em;\"><span></span></span></span></span></span></span></span></span></span></span>"
+    },
+    {
+      "expression": "{\\scriptstyle\\color{blue}\\phase{-78.2^\\circ}}",
+      "output": "mathml",
+      "displayMode": true,
+      "expected": "<span class=\"katex\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\"><semantics><mrow><mstyle scriptlevel=\"1\" displaystyle=\"false\"><mstyle mathcolor=\"blue\"><menclose notation=\"phasorangle\"><mrow><mo>−</mo><msup><mn>78.2</mn><mo>∘</mo></msup></mrow></menclose></mstyle></mstyle></mrow><annotation encoding=\"application/x-tex\">{\\scriptstyle\\color{blue}\\phase{-78.2^\\circ}}</annotation></semantics></math></span>"
+    },
+    {
       "expression": "a\\,b\\:c\\;d\\!e\\quad f",
       "output": "mathml",
       "displayMode": false,

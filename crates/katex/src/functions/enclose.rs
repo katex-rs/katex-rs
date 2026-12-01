@@ -318,7 +318,7 @@ fn html_builder(
         }
 
         // Create SVG
-        let view_box_height = 1000.0 * angle_height * scale;
+        let view_box_height = (1000.0 * angle_height * scale).floor();
         let path = phase_path(view_box_height);
         let mut svg_node = SvgNode::builder()
             .children(vec![SvgChildNode::Path(PathNode {
@@ -360,7 +360,7 @@ fn html_builder(
             options,
         )?;
 
-        return Ok(make_span("mord", vec![vlist.into()], None, None).into());
+        return Ok(make_span("mord", vec![vlist.into()], Some(options), None).into());
     }
 
     // Handle other enclosures (cancel, box, angl)
