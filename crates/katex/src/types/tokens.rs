@@ -35,6 +35,18 @@ impl TokenText {
         }
     }
 
+    /// Keeps a subrange (byte offsets relative to this token) without copying
+    /// its text. Both endpoints must be UTF-8 character boundaries.
+    pub(crate) fn into_subslice(self, sub: Range<usize>) -> Self {
+        match self {
+            Self::Slice { source, range } => {
+                Self::slice(source, range.start + sub.start, range.start + sub.end)
+            }
+            Self::Owned(source) => Self::slice(source, sub.start, sub.end),
+            Self::Static(text) => Self::Static(&text[sub]),
+        }
+    }
+
     /// Returns the string slice represented by this token.
     #[must_use]
     pub fn as_str(&self) -> &str {

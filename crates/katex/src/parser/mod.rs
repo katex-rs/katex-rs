@@ -1384,56 +1384,33 @@ impl<'a> Parser<'a> {
     /// Parse symbol at current token
     fn parse_symbol(&mut self) -> Result<Option<ParseNode>, ParseError> {
         let nucleus = self.fetch()?.clone();
-        let mut text: Cow<'_, str> = Cow::Borrowed(nucleus.text.as_str());
 
         // Handle \verb commands
-        if let Some(arg) = text.as_ref().strip_prefix("\\verb")
+        if let Some(arg) = nucleus.text.strip_prefix("\\verb")
             && arg.chars().next().is_some_and(|c| !c.is_ascii_alphabetic())
         {
             self.consume();
-            let star = arg.starts_with('*');
-            let body = if star { &arg[1..] } else { arg };
-
-            // Validate that body has matching delimiters
-            if body.len() < 2 || body.chars().next() != body.chars().last() {
+            let (star, body) = arg
+                .strip_prefix('*')
+                .map_or((false, arg), |rest| (true, rest));
+            let mut chars = body.chars();
+            let Some(open) = chars.next().filter(|&open| chars.next_back() == Some(open)) else {
                 return Err(ParseError::with_token(
                     ParseErrorKind::VerbAssertionFailed,
                     &nucleus,
                 ));
-            }
-
-            // Extract content between delimiters
-            let inner_body = &body[1..body.len() - 1];
-            let inner_body = match text {
-                Cow::Borrowed(_s) => {
-                    // This path means we borrowed from nucleus.text (which is
-                    // TokenText). We need to construct a
-                    // new TokenText slicing the original one.
-                    // However, text was stripped of \verb prefix manually
-                    // above: if let Some(arg) =
-                    // text.as_ref().strip_prefix("\\verb")
-                    // This implies we are creating a new string anyway or
-                    // slicing. Since TokenText supports
-                    // slicing if we have the original Arc,
-                    // but here we only have &str.
-                    // We can check if nucleus.text is capable of being sliced.
-                    // But nucleus.text is TokenText.
-                    // Let's just create a new TokenText from the string for
-                    // now. Optimizing this further would
-                    // require passing indices.
-                    TokenText::from(inner_body.to_owned())
-                }
-                Cow::Owned(_) => TokenText::from(inner_body.to_owned()),
             };
-
+            let start = nucleus.text.len() - body.len() + open.len_utf8();
+            let end = start + chars.as_str().len();
             return Ok(Some(ParseNode::Verb(parse_node::ParseNodeVerb {
                 mode: Mode::Text,
                 loc: nucleus.loc,
-                body: inner_body,
+                body: nucleus.text.into_subslice(start..end),
                 star,
             })));
         }
 
+        let mut text: Cow<'_, str> = Cow::Borrowed(nucleus.text.as_str());
         // Expand any accented base symbol according to unicodeSymbols.
         if let Some(first_char) = text.as_ref().chars().next()
             && let Some(mapped) = UNICODE_SYMBOLS.get(&first_char)

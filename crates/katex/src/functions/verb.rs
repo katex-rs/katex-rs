@@ -127,6 +127,27 @@ mod tests {
     use crate::types::Mode;
 
     #[test]
+    fn multibyte_verb_delimiters_preserve_body_and_star() -> Result<(), ParseError> {
+        use crate::{Settings, parse};
+
+        let ctx = KatexContext::default();
+        let settings = Settings::default();
+        for (expr, expected, starred) in [
+            (r"x+\verb§α b§", "α b", false),
+            (r"x+\verb*界内 容界", "内 容", true),
+            (r"x+\verb界界", "", false),
+        ] {
+            let nodes = parse(&ctx, expr, &settings)?;
+            let Some(ParseNode::Verb(node)) = nodes.last() else {
+                return Err(ParseError::new(ParseErrorKind::VerbAssertionFailed));
+            };
+            assert_eq!(node.body.as_str(), expected);
+            assert_eq!(node.star, starred);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn test_make_verb_no_star() {
         let verb_node = ParseNodeVerb {
             mode: Mode::Text,
