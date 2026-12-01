@@ -11,7 +11,7 @@ use crate::parser::parse_node::AnyParseNode;
 use crate::spacing_data::{MeasurementStatic, SPACINGS, TIGHT_SPACINGS};
 use crate::types::ClassList;
 use crate::types::{CssProperty, ParseError, ParseErrorKind};
-use crate::units::make_em;
+
 use alloc::borrow::Cow;
 use core::str::FromStr as _;
 use strum::{EnumString, IntoDiscriminant as _};
@@ -570,11 +570,11 @@ fn build_html_unbreakable(children: Vec<HtmlDomNode>, options: &Options) -> Html
 
     strut
         .style
-        .insert(CssProperty::Height, make_em(body.height + body.depth));
+        .insert_em(CssProperty::Height, body.height + body.depth);
     if body.depth > 0.0 {
         strut
             .style
-            .insert(CssProperty::VerticalAlign, make_em(-body.depth));
+            .insert_em(CssProperty::VerticalAlign, -body.depth);
     }
 
     body.children.insert(0, strut.into());
@@ -742,14 +742,14 @@ pub fn build_html(
         if total_height > 0.0 {
             strut_span
                 .style
-                .insert(CssProperty::Height, make_em(total_height));
+                .insert_em(CssProperty::Height, total_height);
         }
 
         // Update strut vertical alignment if depth > 0
         if span.depth > 0.0 {
             strut_span
                 .style
-                .insert(CssProperty::VerticalAlign, make_em(-span.depth));
+                .insert_em(CssProperty::VerticalAlign, -span.depth);
         }
     }
 

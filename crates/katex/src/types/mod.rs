@@ -8,6 +8,7 @@ use core::fmt;
 use crate::define_environment::EnvSpec;
 use crate::define_function::FunctionSpec;
 use crate::parser::parse_node::NodeType;
+use crate::units::StyleValue;
 use crate::utils::escape_into;
 pub use source_location::{LexerInterface, SourceLocation};
 use strum::AsRefStr;
@@ -125,7 +126,7 @@ pub enum CssProperty {
 /// - Related to [`FontVariant`] for font-specific styling.
 #[derive(Clone, Default)]
 pub struct CssStyle {
-    entries: Vec<(CssProperty, String)>,
+    entries: Vec<StyleValue<CssProperty>>,
 }
 
 impl PartialEq for CssStyle {
@@ -134,7 +135,7 @@ impl PartialEq for CssStyle {
             && self
                 .entries
                 .iter()
-                .all(|(key, value)| other.get(*key) == Some(value.as_str()))
+                .all(|entry| other.get(*entry.key()) == Some(entry.as_str()))
     }
 }
 
@@ -144,9 +145,9 @@ impl fmt::Debug for CssStyle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut ds = f.debug_struct("CssStyle");
         let mut entries: Vec<_> = self.entries.iter().collect();
-        entries.sort_unstable_by_key(|(key, _)| *key);
-        for (key, value) in entries {
-            ds.field(key.as_ref(), value);
+        entries.sort_unstable_by_key(|entry| *entry.key());
+        for entry in entries {
+            ds.field(entry.key().as_ref(), &entry.as_str());
         }
         ds.finish()
     }
@@ -174,13 +175,25 @@ impl CssStyle {
     where
         T: Into<String>,
     {
-        if let Some((_, old_value)) = self.entries.iter_mut().find(|(key, _)| *key == property) {
-            *old_value = value.into();
+        self.insert_value(StyleValue::Owned(property, value.into()));
+    }
+
+    pub(crate) fn insert_em(&mut self, property: CssProperty, value: f64) {
+        self.insert_value(StyleValue::em(property, value));
+    }
+
+    fn insert_value(&mut self, value: StyleValue<CssProperty>) {
+        if let Some(old_value) = self
+            .entries
+            .iter_mut()
+            .find(|entry| entry.key() == value.key())
+        {
+            *old_value = value;
         } else {
             if self.entries.is_empty() {
                 self.entries.reserve_exact(1);
             }
-            self.entries.push((property, value.into()));
+            self.entries.push(value);
         }
     }
 
@@ -197,8 +210,8 @@ impl CssStyle {
     pub fn get(&self, property: CssProperty) -> Option<&str> {
         self.entries
             .iter()
-            .find(|(key, _)| *key == property)
-            .map(|(_, value)| value.as_str())
+            .find(|entry| *entry.key() == property)
+            .map(StyleValue::as_str)
     }
 
     /// Checks if the style is empty (contains no properties).
@@ -211,10 +224,14 @@ impl CssStyle {
     /// Writes the CSS style as a string to the provided formatter.
     #[inline]
     pub fn write_to<W: fmt::Write>(&self, writer: &mut W) -> fmt::Result {
-        for (key, value) in &self.entries {
-            writer.write_str(key.as_ref())?;
+        for value in &self.entries {
+            writer.write_str(value.key().as_ref())?;
             writer.write_char(':')?;
-            escape_into(writer, value)?;
+            match value {
+                StyleValue::Owned(_, text) => escape_into(writer, text)?,
+                // Only numeric em lengths are stored inline.
+                StyleValue::Inline { .. } => writer.write_str(value.as_str())?,
+            }
             writer.write_char(';')?;
         }
         Ok(())

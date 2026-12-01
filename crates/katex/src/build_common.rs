@@ -286,9 +286,7 @@ pub fn make_v_list(params: VListParam, _options: &Options) -> Result<DomSpan, Pa
     }
     pstrut_size += 2.0; // Add buffer for safety
     let mut pstrut = make_span("pstrut", vec![], None, None);
-    pstrut
-        .style
-        .insert(CssProperty::Height, make_em(pstrut_size));
+    pstrut.style.insert_em(CssProperty::Height, pstrut_size);
 
     // Process children and calculate positioning
     let mut real_children = Vec::with_capacity(element_count);
@@ -318,10 +316,9 @@ pub fn make_v_list(params: VListParam, _options: &Options) -> Result<DomSpan, Pa
                 );
 
                 // Set top positioning for vertical alignment
-                child_wrap.style.insert(
-                    CssProperty::Top,
-                    make_em(-pstrut_size - curr_pos - elem_depth),
-                );
+                child_wrap
+                    .style
+                    .insert_em(CssProperty::Top, -pstrut_size - curr_pos - elem_depth);
 
                 // Apply margins if specified
                 if let Some(margin_left) = child.margin_left {
@@ -345,16 +342,14 @@ pub fn make_v_list(params: VListParam, _options: &Options) -> Result<DomSpan, Pa
 
     // Create the main vlist cell with vertical-align: bottom
     let mut vlist = make_span("vlist", real_children, None, None);
-    vlist.style.insert(CssProperty::Height, make_em(max_pos));
+    vlist.style.insert_em(CssProperty::Height, max_pos);
 
     // Handle depth with multiple rows when needed
     let rows: Vec<HtmlDomNode> = if min_pos < 0.0 {
         // Create depth row with proper height
         let empty_span = make_span(ClassList::Empty, vec![], None, None);
         let mut depth_strut = make_span("vlist", vec![empty_span.into()], None, None);
-        depth_strut
-            .style
-            .insert(CssProperty::Height, make_em(-min_pos));
+        depth_strut.style.insert_em(CssProperty::Height, -min_pos);
 
         // Create top row with zero-width space for Safari compatibility
         let top_strut = make_span(
@@ -775,7 +770,7 @@ impl KatexContext {
         // Calculate the size using proper unit conversion
         let mut rule = make_span("mspace", vec![], Some(options), None);
         let size = self.calculate_size(measurement, options)?;
-        rule.style.insert(CssProperty::MarginRight, make_em(size));
+        rule.style.insert_em(CssProperty::MarginRight, size);
         Ok(rule)
     }
 }
@@ -1065,8 +1060,8 @@ pub fn static_svg(path_name: &str, options: &Options) -> Result<DomSpan, ParseEr
             .build();
         let mut span = make_svg_span("katex-overlay", vec![svg_node], options);
         span.height = *height;
-        span.style.insert(CssProperty::Height, make_em(*height));
-        span.style.insert(CssProperty::Width, make_em(*width));
+        span.style.insert_em(CssProperty::Height, *height);
+        span.style.insert_em(CssProperty::Width, *width);
         Ok(span)
     } else {
         // Fallback
@@ -1141,7 +1136,7 @@ pub fn make_line_span(
 
     // Set border-bottom-width style to create the visual line
     line.style
-        .insert(CssProperty::BorderBottomWidth, make_em(line.height));
+        .insert_em(CssProperty::BorderBottomWidth, line.height);
 
     // Set maximum font size to 1.0 for consistent sizing
     line.max_font_size = 1.0;

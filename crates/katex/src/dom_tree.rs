@@ -25,7 +25,7 @@ use crate::tree::{DocumentFragment, VirtualNode};
 use crate::types::ClassList;
 use crate::types::{CssProperty, CssStyle};
 use crate::unicode::script_from_codepoint;
-use crate::units::make_em;
+use crate::units::StyleValue;
 use crate::utils::{escape_into, with_sorted_attributes};
 
 const EMPTY_CLASS_LIST: ClassList = ClassList::Empty;
@@ -698,7 +698,7 @@ fn write_symbol_style<W: fmt::Write>(writer: &mut W, italic: f64, style: &CssSty
     writer.write_str(" style=\"")?;
     if italic > 0.0 {
         writer.write_str("margin-right:")?;
-        writer.write_str(&make_em(italic))?;
+        writer.write_str(StyleValue::em((), italic).as_str())?;
         writer.write_char(';')?;
     }
     style.write_to(writer)?;
@@ -709,7 +709,11 @@ fn write_symbol_style<W: fmt::Write>(writer: &mut W, italic: f64, style: &CssSty
 fn symbol_node_style_str(italic: f64, style: &CssStyle) -> String {
     let mut styles = String::new();
     if italic > 0.0 {
-        let _ = write!(styles, "margin-right:{};", make_em(italic));
+        let _ = write!(
+            styles,
+            "margin-right:{};",
+            StyleValue::em((), italic).as_str()
+        );
     }
     let _ = write!(styles, "{style}");
 

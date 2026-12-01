@@ -11,7 +11,7 @@ use crate::KatexContext;
 use crate::options::Options;
 use crate::spacing_data::Measurement;
 use crate::types::{ParseError, ParseErrorKind};
-use core::fmt::Write as _;
+
 use phf::phf_set;
 
 const RELATIVE_UNITS: phf::Set<&'static str> = phf_set!("ex", "em", "mu");
@@ -133,71 +133,109 @@ fn finalize_em(mut value: String) -> String {
     value
 }
 
-/// Format an `f64` as an `em` CSS unit, rounding to four decimal places.
-///
-/// The output mirrors JavaScript's `Number#toFixed(4)` formatting while
-/// trimming trailing zeros and avoiding the allocation-heavy float formatter.
+// Leave room for the length and tag within a String-sized payload, including
+// on 32-bit Wasm. Keeping the property in the variant avoids padding between
+// the key and value in each style entry.
+const INLINE_BYTES: usize = size_of::<String>() - 2;
+
+#[derive(Clone)]
+pub(crate) enum StyleValue<K = ()> {
+    Owned(K, String),
+    Inline {
+        key: K,
+        bytes: [u8; INLINE_BYTES],
+        start: u8,
+    },
+}
+
+impl<K> StyleValue<K> {
+    pub(crate) const fn key(&self) -> &K {
+        match self {
+            Self::Owned(key, _) | Self::Inline { key, .. } => key,
+        }
+    }
+
+    fn em_str(bytes: &[u8]) -> &str {
+        str::from_utf8(bytes).expect("em values contain only ASCII digits, sign, point and unit")
+    }
+
+    pub(crate) fn as_str(&self) -> &str {
+        match self {
+            Self::Owned(_, text) => text,
+            Self::Inline { bytes, start, .. } => Self::em_str(&bytes[usize::from(*start)..]),
+        }
+    }
+
+    pub(crate) fn em(key: K, n: f64) -> Self {
+        const PRECISION: u64 = 10_000;
+        if !n.is_finite() {
+            return Self::Owned(key, finalize_em(n.to_string()));
+        }
+        if n.abs() >= i64::MAX as f64 / PRECISION as f64 {
+            return Self::Owned(key, finalize_em(format!("{n:.4}")));
+        }
+        let scaled_float = n * PRECISION as f64;
+        let scaled_abs = scaled_float.abs();
+        let frac = scaled_abs - scaled_abs.floor();
+        if (frac - 0.5).abs() <= f64::EPSILON * scaled_abs.max(1.0) {
+            return Self::Owned(key, finalize_em(format!("{n:.4}")));
+        }
+
+        let scaled = scaled_float.round() as i64;
+        let magnitude = scaled.unsigned_abs();
+        let mut whole = magnitude / PRECISION;
+        let mut fraction = magnitude % PRECISION;
+        // At most a sign, 15 whole digits, a point, four decimals and "em".
+        let mut bytes = [0; 23];
+        let mut start = bytes.len() - 2;
+        bytes[start..].copy_from_slice(b"em");
+        if fraction != 0 {
+            let mut places = 4;
+            while fraction % 10 == 0 {
+                fraction /= 10;
+                places -= 1;
+            }
+            for _ in 0..places {
+                start -= 1;
+                bytes[start] = b'0' + (fraction % 10) as u8;
+                fraction /= 10;
+            }
+            start -= 1;
+            bytes[start] = b'.';
+        }
+        loop {
+            start -= 1;
+            bytes[start] = b'0' + (whole % 10) as u8;
+            whole /= 10;
+            if whole == 0 {
+                break;
+            }
+        }
+        if scaled < 0 {
+            start -= 1;
+            bytes[start] = b'-';
+        }
+        if bytes.len() - start > INLINE_BYTES {
+            return Self::Owned(key, Self::em_str(&bytes[start..]).to_owned());
+        }
+        let offset = bytes.len() - INLINE_BYTES;
+        let mut inline = [0; INLINE_BYTES];
+        inline.copy_from_slice(&bytes[offset..]);
+        Self::Inline {
+            key,
+            bytes: inline,
+            start: (start - offset) as u8,
+        }
+    }
+}
+
+/// Format an em length, rounding to four decimal places and trimming zeros.
 #[must_use]
 pub fn make_em(n: f64) -> String {
-    const PRECISION: i64 = 10_000;
-
-    if !n.is_finite() {
-        return finalize_em(n.to_string());
+    match StyleValue::em((), n) {
+        StyleValue::Owned((), text) => text,
+        small => small.as_str().to_owned(),
     }
-
-    let max_safe = (i64::MAX as f64) / (PRECISION as f64);
-    if n.abs() >= max_safe {
-        return finalize_em(format!("{n:.4}"));
-    }
-
-    let scaled_float = n * PRECISION as f64;
-    let scaled_abs = scaled_float.abs();
-    let frac = scaled_abs - scaled_abs.floor();
-    if (frac - 0.5).abs() <= f64::EPSILON * scaled_abs.max(1.0) {
-        return finalize_em(format!("{n:.4}"));
-    }
-
-    let mut scaled_int = scaled_float.round() as i64;
-    if scaled_int == 0 {
-        return "0em".to_owned();
-    }
-
-    let mut result = String::with_capacity(16);
-    if scaled_int < 0 {
-        result.push('-');
-        scaled_int = -scaled_int;
-    }
-
-    let int_part = scaled_int / PRECISION;
-    let mut frac_part = scaled_int % PRECISION;
-
-    // Write directly into the output instead of allocating a temporary String.
-    let _ = write!(result, "{int_part}");
-
-    if frac_part != 0 {
-        result.push('.');
-
-        let mut digits = 4;
-        while digits > 0 && frac_part % 10 == 0 {
-            frac_part /= 10;
-            digits -= 1;
-        }
-
-        let mut buf = [b'0'; 4];
-        for idx in (0..digits).rev() {
-            buf[idx as usize] = b'0' + (frac_part % 10) as u8;
-            frac_part /= 10;
-        }
-        if let Ok(s) = str::from_utf8(&buf[..digits as usize]) {
-            result.push_str(s);
-        } else {
-            // Fallback in case of unexpected UTF-8 error
-            result.push_str(frac_part.to_string().as_str());
-        }
-    }
-
-    result.push_str("em");
-    result
 }
 
 #[cfg(test)]
@@ -248,7 +286,9 @@ mod tests {
             -0.00005,
             -0.125,
             -1.0,
+            -1.0001,
             -0.5,
+            -0.0,
             0.0,
             0.00004,
             0.00005,
@@ -256,12 +296,34 @@ mod tests {
             1.0,
             1234.56789,
             1.99995,
+            0.03125 - 1e-11,
+            0.03125,
+            0.03125 + 1e-11,
+            0.09375,
             1000000.0,
+            -10000000000.0625,
+            1.0e15,
         ];
 
         for &value in &cases {
             assert_eq!(make_em(value), reference_make_em(value), "value: {value}");
         }
+    }
+
+    #[test]
+    fn inline_em_and_owned_css_share_the_same_values() {
+        use crate::types::{CssProperty, CssStyle};
+
+        let mut style = CssStyle::default();
+        style.insert_em(CssProperty::Top, -0.0312);
+        style.insert(CssProperty::Color, "a&b\"c");
+        assert_eq!(style.get(CssProperty::Top), Some("-0.0312em"));
+        assert_eq!(style.to_string(), "top:-0.0312em;color:a&amp;b&quot;c;");
+
+        let mut owned = style.clone();
+        owned.insert(CssProperty::Top, "-0.0312em");
+        assert_eq!(owned, style);
+        assert_eq!(owned.to_string(), style.to_string());
     }
 
     #[test]
