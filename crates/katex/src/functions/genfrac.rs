@@ -76,8 +76,8 @@ pub fn define_genfrac(ctx: &mut crate::KatexContext) {
             ..Default::default()
         },
         handler: Some(|context, args, _opt_args| {
-            let numer = args[0].clone();
-            let denom = args[1].clone();
+            let [numer, denom]: [_; 2] =
+                args.try_into().map_err(|_| ParseErrorKind::NullArgument)?;
 
             let (left_delim, right_delim, has_bar_line) = match context.func_name {
                 "\\dfrac" | "\\frac" | "\\tfrac" => (None, None, true),
@@ -128,8 +128,8 @@ pub fn define_genfrac(ctx: &mut crate::KatexContext) {
             ..Default::default()
         },
         handler: Some(|context, args, _opt_args| {
-            let numer = args[0].clone();
-            let denom = args[1].clone();
+            let [numer, denom]: [_; 2] =
+                args.try_into().map_err(|_| ParseErrorKind::NullArgument)?;
 
             Ok(wrap_with_style(ParseNodeGenfrac {
                 mode: context.parser.mode,
@@ -219,13 +219,12 @@ pub fn define_genfrac(ctx: &mut crate::KatexContext) {
             ..Default::default()
         },
         handler: Some(|context, args, _opt_args| {
-            let numer = args[0].clone();
-            let infix_node = &args[1];
-            let denom = args[2].clone();
+            let [numer, infix_node, denom]: [_; 3] =
+                args.try_into().map_err(|_| ParseErrorKind::NullArgument)?;
 
             // Extract measurement from Infix node
             let bar_size = if let ParseNode::Infix(infix) = infix_node {
-                infix.size.clone()
+                infix.size
             } else {
                 return Err(ParseError::new(
                     ParseErrorKind::AbovefracSecondArgumentNotInfix,
@@ -270,18 +269,18 @@ pub fn define_genfrac(ctx: &mut crate::KatexContext) {
             ..Default::default()
         },
         handler: Some(|context, args, _opt_args| {
-            let numer = args[4].clone();
-            let denom = args[5].clone();
+            let [left, right, thickness, style, numer, denom]: [_; 6] =
+                args.try_into().map_err(|_| ParseErrorKind::NullArgument)?;
 
             // Handle left delimiter
-            let left_node = normalize_argument(&args[0]);
+            let left_node = normalize_argument(&left);
             let left_delim = match left_node {
                 ParseNode::Atom(node) if node.family == Atom::Open => delim_from_value(&node.text),
                 _ => None,
             };
 
             // Handle right delimiter
-            let right_node = normalize_argument(&args[1]);
+            let right_node = normalize_argument(&right);
             let right_delim = match right_node {
                 ParseNode::Atom(node) if node.family == Atom::Close => delim_from_value(&node.text),
                 _ => None,
@@ -289,12 +288,12 @@ pub fn define_genfrac(ctx: &mut crate::KatexContext) {
 
             // Handle bar size
             let mut has_bar_line = true;
-            let bar_size = if let ParseNode::Size(size_node) = &args[2] {
+            let bar_size = if let ParseNode::Size(size_node) = thickness {
                 if size_node.is_blank {
                     None
                 } else {
                     has_bar_line = size_node.value.number > 0.0;
-                    Some(size_node.value.clone())
+                    Some(size_node.value)
                 }
             } else {
                 None
@@ -319,7 +318,7 @@ pub fn define_genfrac(ctx: &mut crate::KatexContext) {
                 }
             };
 
-            match &args[3] {
+            match &style {
                 ParseNode::OrdGroup(ord_group) => {
                     if let Some(ParseNode::TextOrd(text_ord)) = ord_group.body.first() {
                         size = Some(convert_style(&text_ord.text)?);
