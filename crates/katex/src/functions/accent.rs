@@ -229,7 +229,7 @@ pub fn html_builder(
                 CssProperty::Width,
                 format!("calc(100% - {})", make_em(2.0 * skew)),
             );
-            style.insert(CssProperty::MarginLeft, make_em(2.0 * skew));
+            style.insert_em(CssProperty::MarginLeft, 2.0 * skew);
             style
         });
 
@@ -300,7 +300,7 @@ pub fn html_builder(
             left -= width / 2.0;
         }
 
-        accent_body.style.insert(CssProperty::Left, make_em(left));
+        accent_body.style.insert_em(CssProperty::Left, left);
 
         // \textcircled uses the \bigcirc glyph, so it needs some
         // vertical adjustment to match LaTeX.

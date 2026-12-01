@@ -12,7 +12,6 @@ use crate::options::Options;
 use crate::parser::parse_node::{AnyParseNode, NodeType, ParseNode, ParseNodeKern};
 use crate::spacing_data::MeasurementStatic;
 use crate::types::{ArgType, CssProperty, CssStyle, Mode, ParseError, ParseErrorKind};
-use crate::units::make_em;
 
 /// Register the kerning functions (\kern, \mkern, \hskip, \mskip)
 pub fn define_kern(ctx: &mut KatexContext) {
@@ -89,7 +88,7 @@ fn html_builder(
         if let Ok(size_value) = ctx.calculate_size(&kern_node.dimension, options) {
             // Create a span with the calculated width
             let mut style = CssStyle::with_capacity(2);
-            style.insert(CssProperty::MarginRight, make_em(size_value));
+            style.insert_em(CssProperty::MarginRight, size_value);
 
             Ok(HtmlDomNode::DomSpan(
                 Span::builder()

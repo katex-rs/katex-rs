@@ -236,7 +236,7 @@ pub fn svg_span(group: &AnyParseNode, options: &Options) -> Result<HtmlDomNode, 
         let mut span = make_svg_span(vec![], vec![svg_node], options);
 
         span.height = height_val;
-        span.style.insert(CssProperty::Height, make_em(height_val));
+        span.style.insert_em(CssProperty::Height, height_val);
 
         Ok(span.into())
     } else {
@@ -304,27 +304,27 @@ pub fn svg_span(group: &AnyParseNode, options: &Options) -> Result<HtmlDomNode, 
             if data.paths.len() == 1 {
                 // For single path, return directly
                 span.height = height_val;
-                span.style.insert(CssProperty::Height, make_em(height_val));
+                span.style.insert_em(CssProperty::Height, height_val);
                 if data.min_width > 0.0 {
                     span.style
-                        .insert(CssProperty::MinWidth, make_em(data.min_width));
+                        .insert_em(CssProperty::MinWidth, data.min_width);
                 }
                 return Ok(span.into());
             }
 
             // For multiple paths, collect spans
             span.height = height_val;
-            span.style.insert(CssProperty::Height, make_em(height_val));
+            span.style.insert_em(CssProperty::Height, height_val);
             spans.push(span.into());
         }
 
         // For multiple paths, create a stretchy span containing all spans
         let mut span = make_span("katex-stretchy", spans, Some(options), None);
         span.height = height_val;
-        span.style.insert(CssProperty::Height, make_em(height_val));
+        span.style.insert_em(CssProperty::Height, height_val);
         if data.min_width > 0.0 {
             span.style
-                .insert(CssProperty::MinWidth, make_em(data.min_width));
+                .insert_em(CssProperty::MinWidth, data.min_width);
         }
 
         Ok(span.into())
@@ -356,7 +356,7 @@ pub fn enclose_span(
         }
 
         span.style
-            .insert(CssProperty::Height, make_em(total_height));
+            .insert_em(CssProperty::Height, total_height);
         span.height = total_height;
         span
     } else {
@@ -408,7 +408,7 @@ pub fn enclose_span(
 
         let mut span = make_svg_span(vec![], vec![svg_node], options);
         span.style
-            .insert(CssProperty::Height, make_em(total_height));
+            .insert_em(CssProperty::Height, total_height);
         span.height = total_height;
         span
     }
