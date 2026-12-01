@@ -7,7 +7,6 @@ use crate::context::KatexContext;
 use crate::lexer::Lexer;
 use crate::macros::builtins::BUILTIN_MACROS;
 use crate::namespace::{KeyMap, Namespace};
-use crate::types::TokenText;
 use crate::types::{Mode, ParseError, ParseErrorKind, Settings, SourceLocation, Token};
 use alloc::sync::Arc;
 
@@ -95,36 +94,130 @@ impl<'a> MacroExpander<'a> {
     /// tokens to the token stack Returns a Token representing the argument
     /// range, or None for missing optional arg
     pub fn scan_argument(&mut self, is_optional: bool) -> Result<Option<Token>, ParseError> {
-        let (start_tok, end_tok, tokens);
-        if is_optional {
-            self.consume_spaces()?;
-            if self.future_mut()?.text != "[" {
+        self.consume_spaces()?;
+        let (start, end, tokens) = if is_optional {
+            if self.future_ref()?.text != "[" {
                 return Ok(None);
             }
-            let start = self.pop_token()?; // drop [
-            let arg = self.consume_arg(Some(&vec!["]".to_owned()]))?;
-            start_tok = start;
-            end_tok = arg.end;
-            tokens = arg.tokens;
+            let start = self.pop_token()?;
+            let arg = self.read_argument(Some(&["]".to_owned()]))?;
+            (start, arg.end, arg.tokens)
         } else {
-            let arg = self.consume_arg(None)?;
-            start_tok = arg.start;
-            end_tok = arg.end;
-            tokens = arg.tokens;
-        }
+            if let Some(range) = self.scan_stacked_group() {
+                return Ok(Some(range));
+            }
+            let arg = self.read_argument(None)?;
+            (arg.start, arg.end, arg.tokens)
+        };
 
-        // indicate the end of an argument
-        self.push_token(Token::new("EOF", None));
+        self.push_token(Token::new("EOF", end.loc.clone()));
         self.push_tokens(tokens);
+        Ok(Some(Token::new(
+            "",
+            SourceLocation::range(start.loc, end.loc),
+        )))
+    }
 
-        // compute range token with empty text
-        let loc = SourceLocation::range(start_tok.loc, end_tok.loc);
-        Ok(Some(Token {
-            text: TokenText::from(String::new()),
-            loc,
-            noexpand: None,
-            treat_as_relax: None,
-        }))
+    /// A nested argument is often already buffered on the reverse-order stack.
+    /// Replacing its braces with an EOF marker isolates the body in place. An
+    /// incomplete group, including one crossing an earlier argument's EOF, is
+    /// left untouched for the normal reader (which can also lex more input).
+    fn scan_stacked_group(&mut self) -> Option<Token> {
+        let (open, rest) = self.stack.split_last()?;
+        if open.text != "{" {
+            return None;
+        }
+        let mut depth = 1usize;
+        let close = rest.iter().rposition(|token| match token.text.as_str() {
+            "{" => {
+                depth += 1;
+                false
+            }
+            "}" => {
+                depth -= 1;
+                depth == 0
+            }
+            "EOF" => true,
+            _ => false,
+        })?;
+        if depth != 0 {
+            return None; // An EOF marker, not the matching brace.
+        }
+        let start = self.stack.pop()?;
+        let end = &mut self.stack[close];
+        let loc = SourceLocation::range(start.loc, end.loc.clone());
+        *end = Token::new("EOF", end.loc.take());
+        Some(Token::new("", loc))
+    }
+
+    /// Read one argument with the stream already positioned at its start.
+    /// A delimiter, when present, is nonempty.
+    fn read_argument(&mut self, delims: Option<&[String]>) -> Result<MacroArg, ParseError> {
+        let mut tokens = Vec::new();
+        let start = self.future_mut()?;
+        let braced = start.text == "{";
+        let mut depth = 0usize;
+        let mut matched = 0;
+        let end = loop {
+            let token = self.pop_token()?;
+            let text = token.text.as_str();
+            match text {
+                "{" => depth += 1,
+                "}" if depth == 0 => {
+                    return Err(ParseError::with_token(
+                        ParseErrorKind::ExtraCloseBrace,
+                        &token,
+                    ));
+                }
+                "}" => depth -= 1,
+                "EOF" => {
+                    let expected = delims.map_or("}", |d| d[matched].as_str());
+                    return Err(ParseError::with_token(
+                        ParseErrorKind::UnexpectedEndOfMacroArgument {
+                            expected: expected.to_owned(),
+                        },
+                        &token,
+                    ));
+                }
+                _ => {}
+            }
+            if let Some(d) = delims {
+                if (depth == 0 || (depth == 1 && text == "{")) && text == d[matched] {
+                    matched += 1;
+                    if matched == d.len() {
+                        tokens.truncate(tokens.len() + 1 - matched);
+                        break token;
+                    }
+                } else {
+                    matched = 0;
+                }
+            } else if depth == 0 {
+                if braced {
+                    // The unbuffered closing brace already lives in `token`.
+                    tokens.reverse();
+                    tokens.pop();
+                    return Ok(MacroArg {
+                        tokens,
+                        start,
+                        end: token,
+                    });
+                }
+                tokens.push(token.clone());
+                break token;
+            }
+            tokens.push(token);
+        };
+
+        // Delimited parameters also shed a surrounding pair of braces.
+        let strip = braced && tokens.last().is_some_and(|t| t.text == "}");
+        if strip {
+            tokens.pop();
+        }
+        tokens.reverse();
+        if strip {
+            tokens.pop();
+        }
+        Ok(MacroArg { tokens, start, end })
     }
 
     /// Consume specified number of arguments with optional delimiters
@@ -150,7 +243,7 @@ impl<'a> MacroExpander<'a> {
             }
         }
 
-        let mut args: Vec<Vec<Token>> = Vec::new();
+        let mut args = Vec::new();
         for i in 0..num_args {
             let delims_for_arg = delimiters.as_ref().map(|v| &v[i + 1]);
             let arg = self.consume_arg(delims_for_arg)?;
@@ -199,54 +292,91 @@ impl<'a> MacroExpander<'a> {
         };
 
         self.count_expansion(1)?;
-        let mut tokens = expansion.tokens;
         let args =
             self.consume_args_with_delims(expansion.num_args, expansion.delimiters.as_ref())?;
-        if expansion.num_args > 0 {
-            // Paste arguments in place of placeholders
-            let mut i = (tokens.len() as isize) - 1;
-            while i >= 0 {
-                if tokens[i as usize].text == "#" {
-                    if i == 0 {
-                        return Err(ParseError::with_token(
-                            ParseErrorKind::MacroIncompletePlaceholder,
-                            &tokens[i as usize],
-                        ));
-                    }
-                    let tok = tokens[(i - 1) as usize].clone();
-                    if tok.text == "#" {
-                        // ## -> #
-                        tokens.remove(i as usize);
-                        i -= 2;
-                        continue;
-                    } else if tok.text.len() == 1
-                        && let Ok(parsed) = tok.text.as_str().parse::<usize>()
-                    {
-                        let arg_index = parsed - 1;
-                        // replace placeholder (#n) with arg tokens
-                        // remove the two tokens (# and n) at positions i-1 and
-                        // i
-                        tokens.splice(
-                            (i as usize - 1)..=(i as usize),
-                            args[arg_index].iter().cloned(),
-                        );
-                        i -= 2; // step past inserted
-                        continue;
-                    }
+        let count = self.push_macro_body(expansion.tokens, args)?;
+        Ok(Some(count as isize))
+    }
 
+    /// Append a reverse-order body directly to the token stack. A splice per
+    /// placeholder moves an ever longer tail; planning the substitutions in
+    /// reading order lets us emit the result in stack order with no shifts.
+    fn push_macro_body(
+        &mut self,
+        body: Vec<Token>,
+        mut args: Vec<Vec<Token>>,
+    ) -> Result<usize, ParseError> {
+        enum Paste {
+            Hash,
+            Copy(usize),
+            Move(usize),
+        }
+
+        let mut len = body.len();
+        if args.is_empty() {
+            self.push_tokens(body);
+            return Ok(len);
+        }
+
+        let mut plan = Vec::new();
+        let mut seen = 0u16;
+        let mut i = body.len();
+        while i > 0 {
+            i -= 1;
+            if body[i].text != "#" {
+                continue;
+            }
+            i = i.checked_sub(1).ok_or_else(|| {
+                ParseError::with_token(ParseErrorKind::MacroIncompletePlaceholder, &body[i])
+            })?;
+            let token = &body[i];
+            let paste = match token.text.as_str().as_bytes() {
+                b"#" => {
+                    len -= 1;
+                    Paste::Hash
+                }
+                [digit @ b'1'..=b'9'] if usize::from(digit - b'1') < args.len() => {
+                    let index = usize::from(digit - b'1');
+                    len = len - 2 + args[index].len();
+                    let bit = 1u16 << index;
+                    if seen & bit == 0 {
+                        // First in reading order is last in stack order.
+                        seen |= bit;
+                        Paste::Move(index)
+                    } else {
+                        Paste::Copy(index)
+                    }
+                }
+                _ => {
                     return Err(ParseError::with_token(
                         ParseErrorKind::InvalidMacroArgumentNumber {
-                            value: tok.text.to_owned_string(),
+                            value: token.text.to_owned_string(),
                         },
-                        &tok,
+                        token,
                     ));
                 }
-                i -= 1;
-            }
+            };
+            plan.push((i, paste));
         }
-        let count = tokens.len();
-        self.push_tokens(tokens);
-        Ok(Some(count as isize))
+
+        self.stack.reserve(len);
+        let mut body = body.into_iter();
+        let mut cursor = 0;
+        for (start, paste) in plan.into_iter().rev() {
+            self.stack.extend(body.by_ref().take(start - cursor));
+            // The pair is reversed on the stack: digit (or literal hash), then
+            // '#'.
+            let value = body.next();
+            body.next();
+            match paste {
+                Paste::Hash => self.stack.extend(value),
+                Paste::Move(index) => self.stack.append(&mut args[index]),
+                Paste::Copy(index) => self.stack.extend_from_slice(&args[index]),
+            }
+            cursor = start + 2;
+        }
+        self.stack.extend(body);
+        Ok(len)
     }
 
     /// Fully expand the given token stream to forward-order tokens
@@ -429,92 +559,15 @@ impl<'a> MacroContextInterface<'a> for MacroExpander<'a> {
     }
 
     fn expand_tokens(&mut self, tokens: Vec<Token>) -> Result<Vec<Token>, ParseError> {
-        let toks: Vec<Token> = tokens.into_iter().collect();
-        self.expand_tokens_internal(toks)
+        self.expand_tokens_internal(tokens)
     }
 
     fn consume_arg(&mut self, delims: Option<&Vec<String>>) -> Result<MacroArg, ParseError> {
-        let mut tokens: Vec<Token> = Vec::new();
-        let is_delimited = delims.as_ref().is_some_and(|d| !d.is_empty());
-        if !is_delimited {
+        let delims = delims.map(Vec::as_slice).filter(|d| !d.is_empty());
+        if delims.is_none() {
             self.consume_spaces()?;
         }
-        let start = self.future_mut()?;
-        let mut tok;
-        let mut depth: isize = 0;
-        let mut match_idx: usize = 0;
-        loop {
-            tok = self.pop_token()?;
-            if tok.text == "{" {
-                depth += 1;
-            } else if tok.text == "}" {
-                depth -= 1;
-                if depth == -1 {
-                    return Err(ParseError::with_token(
-                        ParseErrorKind::ExtraCloseBrace,
-                        &tok,
-                    ));
-                }
-            } else if tok.text == "EOF" {
-                let expected = delims.as_ref().map_or("}", |d| {
-                    if is_delimited {
-                        d.get(match_idx).map_or("}", String::as_str)
-                    } else {
-                        "}"
-                    }
-                });
-                return Err(ParseError::with_token(
-                    ParseErrorKind::UnexpectedEndOfMacroArgument {
-                        expected: expected.to_owned(),
-                    },
-                    &tok,
-                ));
-            }
-            if let Some(d) = &delims
-                && is_delimited
-            {
-                if (depth == 0 || (depth == 1 && d[match_idx] == "{")) && tok.text == d[match_idx] {
-                    match_idx += 1;
-                    if match_idx == d.len() {
-                        // don't include delimiters
-                        // The final delimiter stays in `tok` as the argument's
-                        // end token; preceding delimiter tokens are in `tokens`.
-                        let keep = tokens.len() + 1 - match_idx;
-                        tokens.truncate(keep);
-                        break;
-                    }
-                } else {
-                    match_idx = 0;
-                }
-            }
-            if depth == 0 && !is_delimited {
-                // undelimited arg: stop after a single token or a {...} group
-                if start.text != "{" || tok.text == "}" {
-                    // Only the final token is needed in both the body and end
-                    // marker. All earlier tokens can move without Arc clones.
-                    tokens.push(tok.clone());
-                    break;
-                }
-            }
-            if depth == 0 && is_delimited {
-                // keep going until delimiters matched
-            }
-            tokens.push(tok);
-        }
-
-        // Remove outermost braces if present
-        if start.text == "{" && tokens.last().map(|t| t.text.as_str()) == Some("}") {
-            tokens.pop();
-            if !tokens.is_empty() {
-                tokens.remove(0);
-            }
-        }
-        tokens.reverse();
-        Ok(MacroArg {
-            tokens,
-            start,
-            end: tok,
-        })
+        self.read_argument(delims)
     }
 
     fn consume_args(&mut self, num_args: usize) -> Result<Vec<Vec<Token>>, ParseError> {
