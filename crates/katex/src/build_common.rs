@@ -275,8 +275,10 @@ pub fn make_v_list(params: VListParam, _options: &Options) -> Result<DomSpan, Pa
     // This ensures precise baseline positioning without font ascent/line-height
     // interference
     let mut pstrut_size = 0.0f64;
+    let mut element_count = 0;
     for child in &children {
         if let VListChild::Elem(elem) = child {
+            element_count += 1;
             pstrut_size = pstrut_size
                 .max(elem.elem.max_font_size())
                 .max(elem.elem.height());
@@ -289,7 +291,7 @@ pub fn make_v_list(params: VListParam, _options: &Options) -> Result<DomSpan, Pa
         .insert(CssProperty::Height, make_em(pstrut_size));
 
     // Process children and calculate positioning
-    let mut real_children: Vec<HtmlDomNode> = Vec::new();
+    let mut real_children = Vec::with_capacity(element_count);
     let mut min_pos = depth;
     let mut max_pos = depth;
     let mut curr_pos = depth;
@@ -322,15 +324,15 @@ pub fn make_v_list(params: VListParam, _options: &Options) -> Result<DomSpan, Pa
                 );
 
                 // Apply margins if specified
-                if let Some(margin_left) = &child.margin_left {
+                if let Some(margin_left) = child.margin_left {
                     child_wrap
                         .style
-                        .insert(CssProperty::MarginLeft, margin_left.clone());
+                        .insert(CssProperty::MarginLeft, margin_left);
                 }
-                if let Some(margin_right) = &child.margin_right {
+                if let Some(margin_right) = child.margin_right {
                     child_wrap
                         .style
-                        .insert(CssProperty::MarginRight, margin_right.clone());
+                        .insert(CssProperty::MarginRight, margin_right);
                 }
 
                 real_children.push(child_wrap.into());
@@ -424,7 +426,8 @@ pub fn get_v_list_children_and_depth(
             let mut prev_height = elem_height;
             let mut prev_depth = elem_depth;
 
-            let mut children: Vec<VListChild> = Vec::new();
+            // Every element after the first adds one intervening kern.
+            let mut children = Vec::with_capacity(1 + 2 * iter.len());
             children.push(
                 VListElem {
                     elem,

@@ -1059,20 +1059,19 @@ pub struct PathNode {
     pub alternate: Option<String>,
 }
 
+impl PathNode {
+    fn path_data(&self) -> &str {
+        self.alternate
+            .as_deref()
+            .unwrap_or_else(|| PATH_MAP.get(&self.path_name).copied().unwrap_or_default())
+    }
+}
+
 impl VirtualNode for PathNode {
     /// Convert this path node into HTML markup string
     fn write_markup(&self, fmt: &mut fmt::Formatter<'_>) -> Result<(), ParseError> {
-        let path_data = self.alternate.as_ref().map_or_else(
-            || {
-                PATH_MAP
-                    .get(&self.path_name)
-                    .map_or_else(String::new, |s| (*s).to_owned())
-            },
-            Clone::clone,
-        );
-
         map_fmt(fmt.write_str("<path d=\""))?;
-        map_fmt(escape_into(fmt, &path_data))?;
+        map_fmt(escape_into(fmt, self.path_data()))?;
         map_fmt(fmt.write_str("\"/>"))?;
         Ok(())
     }
@@ -1084,16 +1083,7 @@ impl VirtualNode for PathNode {
 
         let element = create_element_ns(ctx, "http://www.w3.org/2000/svg", "path");
 
-        let path_data = self.alternate.as_ref().map_or_else(
-            || {
-                PATH_MAP
-                    .get(&self.path_name)
-                    .map_or_else(String::new, |s| (*s).to_owned())
-            },
-            Clone::clone,
-        );
-
-        set_attribute(&element, "d", &path_data);
+        set_attribute(&element, "d", self.path_data());
         element.unchecked_into::<web_sys::Node>()
     }
 }
