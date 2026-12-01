@@ -56,13 +56,13 @@ pub fn sizing_group(
         let pos = classes.into_iter().position(|c| c == "katex-sizing");
 
         if let Some(pos) = pos {
-            let expected = format!("reset-size{}", options.size);
-            if classes.get(pos + 1) == Some(expected.as_str()) {
+            let expected = crate::options::reset_size_class(options.size);
+            if classes.get(pos + 1) == Some(expected.as_ref()) {
                 // This is a nested size change: e.g., item is the "b" in
                 // `\Huge a \small b`. Override the old size (the `reset-`
                 // class) but not the new size.
                 if let Some(class) = classes.get_mut(pos + 1) {
-                    *class = format!("reset-size{}", base_options.size).into();
+                    *class = crate::options::reset_size_class(base_options.size);
                 }
             }
         } else {

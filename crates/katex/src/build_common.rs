@@ -907,19 +907,15 @@ fn make_ord_inner(
 
     // Default font handling
     match ord_type {
-        Mode::Math => {
-            let mut combined_classes = classes;
-            combined_classes.push("mathnormal");
-            Ok(make_symbol(
-                ctx,
-                text,
-                "Math-Italic",
-                mode,
-                Some(options),
-                combined_classes,
-            )?
-            .into())
-        }
+        Mode::Math => Ok(make_symbol(
+            ctx,
+            text,
+            "Math-Italic",
+            mode,
+            Some(options),
+            ClassList::Const(&["mord", "mathnormal"]),
+        )?
+        .into()),
         Mode::Text => {
             // Check symbol table for font information
             let symbol_info = ctx.symbols.get(mode, text);

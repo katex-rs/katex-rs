@@ -74,6 +74,26 @@ impl From<&str> for FontShape {
     }
 }
 
+macro_rules! sizing_names {
+    ($($n:literal),*) => {
+        const SIZING_NAMES: &[(&str, &str)] = &[$((concat!("size", $n), concat!("reset-size", $n))),*];
+    };
+}
+sizing_names!(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
+
+fn size_class(size: usize) -> Cow<'static, str> {
+    SIZING_NAMES
+        .get(size)
+        .map_or_else(|| format!("size{size}").into(), |&(name, _)| name.into())
+}
+
+pub(crate) fn reset_size_class(size: usize) -> Cow<'static, str> {
+    SIZING_NAMES.get(size).map_or_else(
+        || format!("reset-size{size}").into(),
+        |&(_, name)| name.into(),
+    )
+}
+
 /// Size style mapping table
 /// Each element contains [textsize, scriptsize, scriptscriptsize].
 /// The size mappings are taken from TeX with \normalsize=10pt.
@@ -337,8 +357,8 @@ impl Options {
         } else {
             vec![
                 Cow::Borrowed("katex-sizing"),
-                Cow::Owned(format!("reset-size{}", old_options.size)),
-                Cow::Owned(format!("size{}", self.size)),
+                reset_size_class(old_options.size),
+                size_class(self.size),
             ]
         }
     }
@@ -352,8 +372,8 @@ impl Options {
         } else {
             vec![
                 Cow::Borrowed("katex-sizing"),
-                Cow::Owned(format!("reset-size{}", self.size)),
-                Cow::Owned(format!("size{}", Self::BASESIZE)),
+                reset_size_class(self.size),
+                size_class(Self::BASESIZE),
             ]
         }
     }
@@ -390,6 +410,14 @@ impl Options {
 mod tests {
     use super::*;
     use crate::style::{DISPLAY, SCRIPT, SCRIPTSCRIPT, TEXT};
+
+    #[test]
+    fn size_classes_cover_standard_and_custom_sizes() {
+        assert!(matches!(size_class(11), Cow::Borrowed("size11")));
+        assert!(matches!(reset_size_class(1), Cow::Borrowed("reset-size1")));
+        assert_eq!(size_class(12), "size12");
+        assert_eq!(reset_size_class(12), "reset-size12");
+    }
 
     #[test]
     fn test_font_shape_conversion() {
