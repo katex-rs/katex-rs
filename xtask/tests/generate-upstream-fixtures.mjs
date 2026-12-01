@@ -33,6 +33,12 @@ const expressions = [
   String.raw`x\\y\tag{1}`, String.raw`\vec{x}+\Huge y`,
   String.raw`\frac{\mathrlap{x}+\mathclap{a}}{1}`,
   String.raw`{\scriptstyle\color{blue}\phase{-78.2^\circ}}`,
+  String.raw`\reflectbox{abc}+\mathreflectbox{x^2+\frac{a}{b}}`,
+  String.raw`a \mapsfrom b \quad x_{a↤b}`,
+  String.raw`\htmlStyle{width:50%;}{x}`,
+  String.raw`\begin{align}a&=b\\\end{align}`,
+  String.raw`\begin{align*}a&=b\\\tag{T}\end{align*}`,
+  String.raw`{\color{blue}\left\{\rule{0em}{4em}\right\}}`,
 ];
 // MathML regressions found by comparing the screenshot dataset to upstream.
 const mathmlExpressions = [
@@ -53,7 +59,7 @@ const mathmlExpressions = [
   String.raw`\text{\it a b}\text{\tt a b}`,
 ];
 const cases = [...expressions, ...mathmlExpressions].flatMap(expression => [false, true].flatMap(displayMode => (mathmlExpressions.includes(expression) ? ['mathml'] : ['html', 'mathml']).map(output => {
-  if (!displayMode && (expression.includes('\\tag') || expression.includes('\\begin{CD}'))) return null;
+  if (!displayMode && (expression.includes('\\tag') || /\\begin\{(?:CD|align\*?)\}/.test(expression))) return null;
   const settings = {output, strict: 'ignore', trust: true, displayMode};
   return {expression, output, displayMode, expected: katex.renderToString(expression, settings)};
 }))).filter(Boolean);

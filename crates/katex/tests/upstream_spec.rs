@@ -28,7 +28,7 @@ fn pinned_upstream_rendering() {
     let fixtures: Fixtures = serde_json::from_str(include_str!("fixtures/upstream.json")).unwrap();
     assert_eq!(
         fixtures.revision,
-        "49904aa2b6c5d82ba0c5a1bc3a4d9b3353a1401c"
+        "8000fbd4e29cca2c0cb1e88b745af3ed2f436b66"
     );
     let ctx = KatexContext::default();
     let mut failures = Vec::new();
