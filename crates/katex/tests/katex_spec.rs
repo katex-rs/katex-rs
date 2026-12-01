@@ -1641,8 +1641,9 @@ fn a_sqrt_html_builder() {
                 ] {
                     let html = render_to_string(default_ctx(), expression, &settings)?;
                     let reference = render_to_string(default_ctx(), braced, &settings)?;
-                    // The optional braces add a wrapper span, but the padding in
-                    // the emitted HTML must reserve the same space for each root.
+                    // The optional braces add a wrapper span, but the padding
+                    // in the emitted HTML must reserve the same space for each
+                    // root.
                     let padding = |markup: &str| {
                         markup
                             .split("padding-left:")

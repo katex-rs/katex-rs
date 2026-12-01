@@ -4,7 +4,8 @@
 //! fast LaTeX math rendering capabilities.
 //!
 //! Parsing and rendering return [`types::ParseErrorKind::NestingLimitExceeded`]
-//! when a formula exceeds the supported depth; see [`Settings::throw_on_error`].
+//! when a formula exceeds the supported depth; see
+//! [`Settings::throw_on_error`].
 #![warn(missing_docs)]
 #![warn(clippy::print_stdout)]
 #![warn(clippy::print_stderr)]

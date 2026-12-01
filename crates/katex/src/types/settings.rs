@@ -438,7 +438,8 @@ pub type StrictFunction =
     dyn Fn(&str, &str, Option<&dyn ErrorLocationProvider>) -> Option<StrictReturn> + Send + Sync;
 
 /// JS callbacks are bound to their own realm. The last argument distinguishes
-/// reports (exceptions propagate) from predicates (exceptions select strict behavior).
+/// reports (exceptions propagate) from predicates (exceptions select strict
+/// behavior).
 #[cfg(all(target_arch = "wasm32", feature = "wasm"))]
 pub type WebStrictFunction =
     dyn Fn(&str, &str, Option<&dyn ErrorLocationProvider>, bool) -> StrictMode;

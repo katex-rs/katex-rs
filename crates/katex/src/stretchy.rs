@@ -306,8 +306,7 @@ pub fn svg_span(group: &AnyParseNode, options: &Options) -> Result<HtmlDomNode, 
                 span.height = height_val;
                 span.style.insert_em(CssProperty::Height, height_val);
                 if data.min_width > 0.0 {
-                    span.style
-                        .insert_em(CssProperty::MinWidth, data.min_width);
+                    span.style.insert_em(CssProperty::MinWidth, data.min_width);
                 }
                 return Ok(span.into());
             }
@@ -323,8 +322,7 @@ pub fn svg_span(group: &AnyParseNode, options: &Options) -> Result<HtmlDomNode, 
         span.height = height_val;
         span.style.insert_em(CssProperty::Height, height_val);
         if data.min_width > 0.0 {
-            span.style
-                .insert_em(CssProperty::MinWidth, data.min_width);
+            span.style.insert_em(CssProperty::MinWidth, data.min_width);
         }
 
         Ok(span.into())
@@ -355,8 +353,7 @@ pub fn enclose_span(
             span.style.insert(CssProperty::BorderColor, color);
         }
 
-        span.style
-            .insert_em(CssProperty::Height, total_height);
+        span.style.insert_em(CssProperty::Height, total_height);
         span.height = total_height;
         span
     } else {
@@ -407,8 +404,7 @@ pub fn enclose_span(
             .build();
 
         let mut span = make_svg_span(vec![], vec![svg_node], options);
-        span.style
-            .insert_em(CssProperty::Height, total_height);
+        span.style.insert_em(CssProperty::Height, total_height);
         span.height = total_height;
         span
     }

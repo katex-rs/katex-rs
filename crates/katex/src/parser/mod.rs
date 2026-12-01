@@ -161,8 +161,9 @@ impl<'a> Parser<'a> {
         Self {
             // Start in math mode
             mode,
-            // Create a new macro expander (gullet) and (indirectly via that) also a
-            // new lexer (mouth) for this parser (stomach, in the language of TeX)
+            // Create a new macro expander (gullet) and (indirectly via that)
+            // also a new lexer (mouth) for this parser (stomach, in the
+            // language of TeX)
             gullet,
             // Store the settings for use in parsing
             settings,
@@ -1189,9 +1190,7 @@ impl<'a> Parser<'a> {
                 } else {
                     let token = self.fetch()?;
                     Err(ParseError::with_token(
-                        ParseErrorKind::ExpectedGroupAs {
-                            context,
-                        },
+                        ParseErrorKind::ExpectedGroupAs { context },
                         token,
                     ))
                 }
@@ -1222,8 +1221,9 @@ impl<'a> Parser<'a> {
                 mode: self.mode,
                 loc: first_token.loc().range_ref(last_loc.as_ref()),
                 body: expression,
-                // A group formed by \begingroup...\endgroup is a semi-simple group
-                // which doesn't affect spacing in math mode, i.e., is transparent.
+                // A group formed by \begingroup...\endgroup is a semi-simple
+                // group which doesn't affect spacing in math mode, i.e., is
+                // transparent.
                 semisimple: matches!(break_token, BreakToken::EndGroup).then_some(true),
             })))
         } else {

@@ -152,7 +152,8 @@ pub fn define_sizing(ctx: &mut crate::KatexContext) {
             Ok(ParseNode::Sizing(ParseNodeSizing {
                 mode: context.parser.mode,
                 loc: context.loc(),
-                // Figure out what size to use based on the list of functions above
+                // Figure out what size to use based on the list of functions
+                // above
                 size: SIZE_FUNCS
                     .iter()
                     .position(|&s| s == context.func_name)
