@@ -16,17 +16,18 @@ jobs:
     steps:
       - &checkout
         name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - &install-rust
         name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-      - name: Generate GitHub token
-        uses: actions/create-github-app-token@v2
+      - &app-token
+        name: Generate GitHub token
+        uses: actions/create-github-app-token@v3.4.0
         id: generate-token
         with:
-          app-id: ${{ secrets.APP_ID }}
+          client-id: ${{ vars.APP_CLIENT_ID || secrets.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
       - name: Run release-plz
         uses: release-plz/action@v0.5
@@ -48,12 +49,7 @@ jobs:
     steps:
       - *checkout
       - *install-rust
-      - name: Generate GitHub token
-        uses: actions/create-github-app-token@v2
-        id: generate-token
-        with:
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+      - *app-token
       - name: Run release-plz
         uses: release-plz/action@v0.5
         with:
