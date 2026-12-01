@@ -5,7 +5,7 @@
 
 use crate::namespace::KeyMap;
 
-use crate::build_common::{VListElemAndShift, VListParam, make_span, make_v_list};
+use crate::build_common::{VListElemAndShift, VListParam, make_span, make_v_list, wrap_fragment};
 use crate::build_html::build_group;
 use crate::define_function::{FunctionDefSpec, FunctionPropSpec};
 use crate::dom_tree::HtmlDomNode;
@@ -61,18 +61,12 @@ pub fn define_arrow(ctx: &mut KatexContext) {
         },
         handler: Some(|context, args, opt_args| {
             // Allow internal use of \\cdlongequal without a body
-            let body = args.first();
-            let below = opt_args
-                .first()
-                .and_then(|opt| opt.as_ref())
-                .map(|node| Box::new(node.clone()));
-
             Ok(ParseNode::XArrow(ParseNodeXArrow {
                 mode: context.parser.mode,
                 loc: context.loc(),
                 label: context.func_name.to_owned(),
-                body: body.map(|node| Box::new(node.clone())),
-                below,
+                body: args.into_iter().next().map(Box::new),
+                below: opt_args.into_iter().next().flatten().map(Box::new),
             }))
         }),
         html_builder: Some(html_builder),
@@ -95,32 +89,32 @@ fn html_builder(
     let style = &options.style;
 
     // Build the argument groups in the appropriate style.
-    let new_options = options.having_style(style.sup());
-    let mut upper_group = if let Some(body) = &xarrow.body {
-        build_group(ctx, body, &new_options, Some(options))?
+    let pad = if xarrow.label.starts_with("\\x") {
+        "x-arrow-pad"
     } else {
-        make_span(ClassList::Empty, vec![], None, None).into()
+        "cd-arrow-pad"
     };
-    let arrow_prefix = if xarrow.label.starts_with("\\x") {
-        "x"
-    } else {
-        "cd"
-    };
-    if let HtmlDomNode::DomSpan(span) = &mut upper_group {
-        span.classes.push(format!("{arrow_prefix}-arrow-pad"));
-    }
-
-    let lower_group = if let Some(below) = &xarrow.below {
-        // Build the lower group
-        let new_options = options.having_style(style.sub());
-        let mut lg = build_group(ctx, below, &new_options, Some(options))?;
-        if let HtmlDomNode::DomSpan(span) = &mut lg {
-            span.classes.push(format!("{arrow_prefix}-arrow-pad"));
-        }
-        Some(lg)
-    } else {
-        None
-    };
+    let padded_label =
+        |node: Option<&ParseNode>, new_options: Options| -> Result<HtmlDomNode, ParseError> {
+            let mut label = if let Some(node) = node {
+                wrap_fragment(
+                    build_group(ctx, node, &new_options, Some(options))?,
+                    options,
+                )
+            } else {
+                make_span(ClassList::Empty, vec![], None, None).into()
+            };
+            if let Some(classes) = label.classes_mut() {
+                classes.push(pad);
+            }
+            Ok(label)
+        };
+    let upper_group = padded_label(xarrow.body.as_deref(), options.having_style(style.sup()))?;
+    let lower_group = xarrow
+        .below
+        .as_deref()
+        .map(|node| padded_label(Some(node), options.having_style(style.sub())))
+        .transpose()?;
 
     let arrow_body = svg_span(node, options)?;
 
@@ -154,7 +148,7 @@ fn html_builder(
                 shift: arrow_shift,
                 margin_left: None,
                 margin_right: None,
-                wrapper_classes: None,
+                wrapper_classes: Some(ClassList::Static("svg-align")),
                 wrapper_style: None,
             },
             VListElemAndShift {
@@ -182,7 +176,7 @@ fn html_builder(
                 shift: arrow_shift,
                 margin_left: None,
                 margin_right: None,
-                wrapper_classes: None,
+                wrapper_classes: Some(ClassList::Static("svg-align")),
                 wrapper_style: None,
             },
         ];

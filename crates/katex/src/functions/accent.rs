@@ -197,7 +197,7 @@ pub fn html_builder(
     };
 
     // Build the base group
-    let body = build_html::build_group(ctx, base, options, Some(&options.having_cramped_style()))?;
+    let body = build_html::build_group(ctx, base, &options.having_cramped_style(), None)?;
     // Does the accent need to shift for the skew of a character?
     let must_shift = group.is_shifty.unwrap_or(false) && base.is_character_box()?;
 

@@ -63,9 +63,9 @@ pub const STRETCHY_CODE_POINT: phf::Map<&'static str, &'static str> = phf_map! {
     "xrightleftarrows" => "\u{21c4}",
     "xrightequilibrium" => "\u{21cc}",
     "xleftequilibrium" => "\u{21cb}",
-    "cdrightarrow" => "\u{2192}",
-    "cdleftarrow" => "\u{2190}",
-    "cdlongequal" => "=",
+    "\\cdrightarrow" => "\u{2192}",
+    "\\cdleftarrow" => "\u{2190}",
+    "\\cdlongequal" => "=",
 };
 
 /// Data structure for image information
@@ -418,8 +418,9 @@ pub fn enclose_span(
 #[must_use]
 pub fn math_ml_node(label: &str) -> MathNode {
     let code_point = STRETCHY_CODE_POINT
-        .get(label.trim_start_matches('\\'))
-        .unwrap_or(&" ");
+        .get(label.strip_prefix('\\').unwrap_or(label))
+        // JS TextNode serializes an absent table entry as "undefined".
+        .unwrap_or(&"undefined");
 
     let text_node = TextNode {
         text: (*code_point).to_owned(),
