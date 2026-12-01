@@ -64,7 +64,7 @@ pub fn html_builder(
         } => (
             *symbol,
             Some(name.as_str()),
-            vec![],
+            &[][..],
             *suppress_base_shift,
             *mode,
         ),
@@ -73,7 +73,7 @@ pub fn html_builder(
             suppress_base_shift,
             mode,
             ..
-        } => (false, None, body.clone(), *suppress_base_shift, *mode),
+        } => (false, None, body.as_slice(), *suppress_base_shift, *mode),
     };
 
     let style = options.style;
@@ -87,10 +87,6 @@ pub fn html_builder(
     } else {
         false
     };
-
-    let mut base_shift = 0.0;
-    let mut slant = 0.0;
-    let mut base_shift_computed = false;
 
     let mut base = if let Some(name) = name {
         if symbol {
@@ -129,13 +125,6 @@ pub fn html_builder(
             if let Some(stash) = stash {
                 // We're in \oiint or \oiiint. Overlay the oval.
                 // TODO: When font glyphs are available, delete this code.
-                if suppress_base_shift.is_none() {
-                    base_shift = (symbol_base.height - symbol_base.depth) / 2.0
-                        - options.font_metrics().axis_height;
-                    slant = symbol_base.italic;
-                    base_shift_computed = true;
-                }
-
                 let italic = symbol_base.italic;
                 let oval = static_svg(
                     &format!("{}Size{}", stash, if large { "2" } else { "1" }),
@@ -172,15 +161,15 @@ pub fn html_builder(
         }
     } else {
         // Compose the list
-        let inner = build_html::build_expression(
+        let mut inner = build_html::build_expression(
             ctx,
-            &body,
+            body,
             options,
             build_html::GroupType::True,
             (None, None),
         )?;
         if inner.len() == 1 && matches!(inner[0], HtmlDomNode::Symbol(_)) {
-            let mut symbol = inner[0].clone();
+            let mut symbol = inner.remove(0);
             if let HtmlDomNode::Symbol(ref mut sym) = symbol
                 && let Some(class) = sym.classes.get_mut(0)
             {
@@ -193,16 +182,22 @@ pub fn html_builder(
         }
     };
 
-    if !base_shift_computed
-        && (matches!(base, HtmlDomNode::Symbol(_))
-            || name == Some("\\oiint")
-            || name == Some("\\oiiint"))
-        && suppress_base_shift.is_none()
-        && let HtmlDomNode::Symbol(sym) = &base
-    {
-        base_shift = (sym.height - sym.depth) / 2.0 - options.font_metrics().axis_height;
-        slant = sym.italic;
-    }
+    // Center the finished base (including an integral's oval), not the
+    // underlying glyph. Only an explicit true suppresses the shift.
+    let italic = match &base {
+        HtmlDomNode::Symbol(sym) => Some(sym.italic),
+        HtmlDomNode::DomSpan(span) if matches!(name, Some("\\oiint" | "\\oiiint")) => span.italic,
+        _ => None,
+    };
+    let (base_shift, slant) =
+        if let Some(italic) = italic.filter(|_| suppress_base_shift != Some(true)) {
+            (
+                (base.height() - base.depth()) / 2.0 - options.font_metrics().axis_height,
+                italic,
+            )
+        } else {
+            (0.0, 0.0)
+        };
 
     if has_limits {
         assemble_sup_sub(
@@ -245,38 +240,32 @@ fn mathml_builder(
             parent_is_sup_sub,
             mode,
             ..
-        } => (*symbol, name.clone(), vec![], *parent_is_sup_sub, *mode),
+        } => (*symbol, name.as_str(), None, *parent_is_sup_sub, *mode),
         ParseNodeOp::Body {
             body,
             parent_is_sup_sub,
             mode,
             ..
-        } => (
-            false,
-            String::new(),
-            body.clone(),
-            *parent_is_sup_sub,
-            *mode,
-        ),
+        } => (false, "", Some(body.as_slice()), *parent_is_sup_sub, *mode),
     };
 
     let node_result = if symbol {
         // Symbol
-        let text_node = make_text(&name, mode, Some(options), &ctx.symbols);
+        let text_node = make_text(name, mode, Some(options), &ctx.symbols);
         let mut node = MathNode::builder()
             .node_type(MathNodeType::Mo)
             .children(vec![MathDomNode::Text(text_node)])
             .build();
 
-        if no_successor(&name) {
+        if no_successor(name) {
             node.attributes
                 .insert("largeop".to_owned(), "false".to_owned());
         }
 
         MathDomNode::Math(node)
-    } else if !body.is_empty() {
+    } else if let Some(body) = body {
         // Operator with children
-        let inner = build_mathml::build_expression(ctx, &body, options, None)?;
+        let inner = build_mathml::build_expression(ctx, body, options, None)?;
         MathDomNode::Math(
             MathNode::builder()
                 .node_type(MathNodeType::Mo)
@@ -285,11 +274,7 @@ fn mathml_builder(
         )
     } else {
         // Text operator
-        let text = if name.len() > 1 {
-            name[1..].to_string()
-        } else {
-            name
-        };
+        let text = name.strip_prefix('\\').unwrap_or(name).to_owned();
 
         let mi = MathNode::builder()
             .node_type(MathNodeType::Mi)
@@ -364,26 +349,22 @@ pub fn define_op(ctx: &mut crate::KatexContext) {
             ..Default::default()
         },
         handler: Some(|context, _args, _opt_args| {
-            let mut f_name = context.func_name.to_owned();
-            if f_name.len() == 1 {
-                // Unicode character - map to LaTeX command
-                f_name = match f_name.as_str() {
-                    "\u{220F}" => "\\prod",
-                    "\u{2210}" => "\\coprod",
-                    "\u{2211}" => "\\sum",
-                    "\u{22c0}" => "\\bigwedge",
-                    "\u{22c1}" => "\\bigvee",
-                    "\u{22c2}" => "\\bigcap",
-                    "\u{22c3}" => "\\bigcup",
-                    "\u{2a00}" => "\\bigodot",
-                    "\u{2a01}" => "\\bigoplus",
-                    "\u{2a02}" => "\\bigotimes",
-                    "\u{2a04}" => "\\biguplus",
-                    "\u{2a06}" => "\\bigsqcup",
-                    _ => &f_name,
-                }
-                .to_owned();
+            let f_name = match context.func_name {
+                "\u{220F}" => "\\prod",
+                "\u{2210}" => "\\coprod",
+                "\u{2211}" => "\\sum",
+                "\u{22c0}" => "\\bigwedge",
+                "\u{22c1}" => "\\bigvee",
+                "\u{22c2}" => "\\bigcap",
+                "\u{22c3}" => "\\bigcup",
+                "\u{2a00}" => "\\bigodot",
+                "\u{2a01}" => "\\bigoplus",
+                "\u{2a02}" => "\\bigotimes",
+                "\u{2a04}" => "\\biguplus",
+                "\u{2a06}" => "\\bigsqcup",
+                name => name,
             }
+            .to_owned();
 
             Ok(ParseNode::Op(ParseNodeOp::Symbol {
                 mode: context.parser.mode,
@@ -492,19 +473,16 @@ pub fn define_op(ctx: &mut crate::KatexContext) {
             ..Default::default()
         },
         handler: Some(|context, _args, _opt_args| {
-            let mut f_name = context.func_name.to_owned();
-            if f_name.len() == 1 {
-                f_name = match f_name.as_str() {
-                    "\u{222b}" => "\\int",
-                    "\u{222c}" => "\\iint",
-                    "\u{222d}" => "\\iiint",
-                    "\u{222e}" => "\\oint",
-                    "\u{222f}" => "\\oiint",
-                    "\u{2230}" => "\\oiiint",
-                    _ => &f_name,
-                }
-                .to_owned();
+            let f_name = match context.func_name {
+                "\u{222b}" => "\\int",
+                "\u{222c}" => "\\iint",
+                "\u{222d}" => "\\iiint",
+                "\u{222e}" => "\\oint",
+                "\u{222f}" => "\\oiint",
+                "\u{2230}" => "\\oiiint",
+                name => name,
             }
+            .to_owned();
 
             Ok(ParseNode::Op(ParseNodeOp::Symbol {
                 mode: context.parser.mode,

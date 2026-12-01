@@ -34,3 +34,29 @@ fn accent_segments_and_cramped_scripts_match_katex() -> Result<(), ParseError> {
     assert!(accent.contains("height:1.0035em;"));
     Ok(())
 }
+
+#[test]
+fn tight_scripts_do_not_style_the_neutral_base_wrapper() -> Result<(), ParseError> {
+    let ctx = KatexContext::default();
+    let settings = Settings::builder().output(OutputFormat::Html).build();
+    let script = render_to_string(&ctx, r"\scriptstyle ^3", &settings)?;
+    assert!(script.contains(r#"<span></span><span class="msupsub">"#));
+    let under = render_to_string(&ctx, r"\scriptstyle\underset{a}{x}", &settings)?;
+    assert!(under.contains(r#"<span><span class="mop mathnormal mtight">x</span></span>"#));
+    Ok(())
+}
+
+#[test]
+fn operator_bodies_and_integral_aliases_keep_their_semantics() -> Result<(), ParseError> {
+    let ctx = KatexContext::default();
+    let settings = Settings::builder().output(OutputFormat::Html).build();
+    for (symbol, command) in [("∯", r"\oiint"), ("∰", r"\oiiint")] {
+        assert_eq!(
+            render_to_string(&ctx, symbol, &settings)?,
+            render_to_string(&ctx, command, &settings)?
+        );
+    }
+    let empty = render_to_string(&ctx, r"\mathop{}", &Settings::default())?;
+    assert!(empty.contains("<mo></mo>"));
+    Ok(())
+}
