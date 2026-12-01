@@ -16,10 +16,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
       - run: node --test xtask/tests/screenshot-ready.test.mjs
 
   fmt:
@@ -28,7 +28,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           lfs: true
@@ -47,7 +47,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           lfs: true
@@ -55,29 +55,27 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache cargo registry
-        uses: actions/cache@v5
+      - &cargo-cache
+        name: Cache Cargo downloads
+        uses: actions/cache@v6
         with:
           path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-check-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-check-
-            ${{ runner.os }}-cargo-
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-downloads-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cargo-downloads-
 
       - name: Check code
-        run: cargo check --all-targets --all-features
+        run: cargo check --workspace --locked --all-targets --all-features
 
   clippy:
     name: Clippy Lint
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      security-events: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           lfs: true
@@ -87,22 +85,11 @@ jobs:
         with:
           components: clippy
 
-      - name: Cache cargo registry
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-clippy-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-clippy-
-            ${{ runner.os }}-cargo-
-        
+      - *cargo-cache
+
       - name: Run clippy
         continue-on-error: true
-        run: 
-          cargo clippy --all-targets --all-features --workspace
+        run: cargo clippy --workspace --locked --all-targets --all-features
 
   test:
     name: Unit and Integration Tests
@@ -110,32 +97,24 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           lfs: true
 
-      - name: Install Rust stable
+      - name: Install Rust nightly
         uses: dtolnay/rust-toolchain@nightly
 
-      - name: Cache cargo registry
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-test-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-test-
-            ${{ runner.os }}-cargo-
+      - *cargo-cache
 
       - name: Install cargo-nextest
-        run: cargo install --locked cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.152
 
       - name: Run unit and integration tests
-        run: cargo nextest run --no-fail-fast --all-features --workspace --profile ci
-      
+        run: cargo nextest run --locked --no-fail-fast --all-features --workspace --profile ci
+
       - name: Publish test report
         uses: dorny/test-reporter@v3
         if: ${{ !cancelled() }}
@@ -143,6 +122,7 @@ jobs:
           name: Unit and Integration Tests
           path: target/nextest/ci/junit.xml
           reporter: jest-junit
+          use-actions-summary: true
           fail-on-error: false
 
   doc-test:
@@ -152,7 +132,7 @@ jobs:
       contents: read
     continue-on-error: true  # Allow doc tests to fail as they have existing issues
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           lfs: true
@@ -160,20 +140,10 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache cargo registry
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ runner.os }}-cargo-doc-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-doc-
-            ${{ runner.os }}-cargo-
+      - *cargo-cache
 
       - name: Run doc tests
-        run: cargo test --doc --all-features --workspace
+        run: cargo test --locked --doc --all-features --workspace
 
   browser-test:
     name: Browser Tests (${{ matrix.output }}) - ${{ matrix.browser }} on ${{ matrix.os }}
@@ -204,7 +174,7 @@ jobs:
       contents: read
     continue-on-error: true  # Allow this job to fail without failing the overall workflow
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           lfs: true
@@ -214,55 +184,33 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
-      - name: Cache cargo registry and node modules
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-            KaTeX/node_modules
-          key: ${{ runner.os }}-cargo-wasm-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-wasm-
-            ${{ runner.os }}-cargo-
+      - *cargo-cache
 
       - name: Install wasm-pack
-        run: cargo install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.15.1
 
-      - name: Install Firefox
+      - name: Use the runner's Firefox and GeckoDriver
         if: ${{ matrix.browser == 'firefox' }}
-        uses: browser-actions/setup-firefox@v1
+        run: |
+          firefox --version
+          geckodriver --version
 
-      - name: Install Geckodriver
-        if: ${{ matrix.browser == 'firefox' }}
-        uses: browser-actions/setup-geckodriver@latest
-
-      - name: Install Chrome
+      - name: Install matched Chrome and ChromeDriver
+        id: chrome
         if: ${{ matrix.browser == 'chrome' }}
         uses: browser-actions/setup-chrome@v2
-
-      - name: Install Chromedriver
-        if: ${{ matrix.browser == 'chrome' }}
-        uses: nanasess/setup-chromedriver@v2
+        with:
+          install-chromedriver: true
 
       - name: Enable Safari WebDriver
         if: ${{ matrix.browser == 'safari' }}
         run: sudo safaridriver --enable
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
-      
-      - name: Setup Cache for npm
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.npm
-            KaTeX/node_modules
-          key: ${{ runner.os }}-npm-${{ hashFiles('KaTeX/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-npm-
 
       - name: Setup Corepack
         # Hosted Windows runners already have yarn.cmd in the global npm prefix.
@@ -273,24 +221,38 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/katex-corepack" --no-package-lock --no-audit --no-fund corepack@0.36.0
           echo "$RUNNER_TEMP/katex-corepack/node_modules/.bin" >> "$GITHUB_PATH"
 
+      - name: Locate pnpm store
+        id: pnpm
+        shell: bash
+        working-directory: ./KaTeX
+        run: echo "store=$(corepack pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.pnpm.outputs.store }}
+          key: ${{ runner.os }}-${{ runner.arch }}-pnpm-${{ hashFiles('KaTeX/pnpm-lock.yaml') }}
+
       - name: Install NPM dependencies for KaTeX
         run: corepack pnpm install --frozen-lockfile
         working-directory: ./KaTeX
 
       - name: Verify WASM against pinned upstream fixtures
         run: |
-          wasm-pack build crates/wasm-binding --target web --no-opt --dev
+          wasm-pack build crates/wasm-binding --target web --no-opt --dev -- --locked
           node --test xtask/tests/upstream-wasm.test.mjs
 
       - name: Test screenshotter build commands
-        run: cargo test -p xtask screenshotter::build::tests
+        run: cargo test --locked -p xtask screenshotter::build::tests
 
       - name: Run browser tests
+        env:
+          CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
         run: |
-          cargo xtask screenshotter --browser ${{ matrix.browser }} ${{ matrix.output == 'mathml' && '--mathml' || '' }} --allow-js-fallback --html-on-failure
+          cargo run --locked --release -p xtask -- screenshotter --browser ${{ matrix.browser }} ${{ matrix.output == 'mathml' && '--mathml' || '' }} --allow-js-fallback --html-on-failure
 
       - name: Upload test artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: browser-test-results-${{ matrix.os }}-${{ matrix.browser }}-${{ matrix.output }}
