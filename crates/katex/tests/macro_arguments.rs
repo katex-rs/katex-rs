@@ -180,3 +180,29 @@ fn string_macros_substitute_placeholders_after_lexing_their_bodies() {
         assert_eq!(g.expand_next_token().unwrap().text, expected);
     }
 }
+
+#[test]
+fn string_macro_bodies_report_lexing_errors() {
+    let ctx = KatexContext::default();
+    let settings = Settings::default();
+    settings.macros.borrow_mut().insert(
+        r"\bad".to_owned(),
+        MacroDefinition::String("x\\".to_owned()),
+    );
+    let mut g = MacroExpander::new("z", &settings, Mode::Math, &ctx);
+    g.push_token(Token::new("t", None));
+    g.push_token(Token::new(r"\bad", None));
+    assert!(matches!(
+        *g.expand_next_token().unwrap_err().kind,
+        ParseErrorKind::UnexpectedCharacter { .. }
+    ));
+    assert_eq!(g.pop_token().unwrap().text, "t");
+    assert_eq!(g.pop_token().unwrap().text, "z");
+    drop(g);
+
+    let error = render_to_string(&ctx, r"\bad", &settings).unwrap_err();
+    assert!(matches!(
+        *error.kind,
+        ParseErrorKind::UnexpectedCharacter { .. }
+    ));
+}

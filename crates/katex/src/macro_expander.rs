@@ -507,7 +507,14 @@ impl<'a> MacroExpander<'a> {
         };
         let start = tokens.len();
         let mut body_lexer = Lexer::new(expansion, self.settings);
-        while let Ok(tok) = body_lexer.lex() {
+        loop {
+            let tok = match body_lexer.lex() {
+                Ok(tok) => tok,
+                Err(error) => {
+                    tokens.truncate(start);
+                    return Err(error);
+                }
+            };
             if tok.text == "EOF" {
                 break;
             }
