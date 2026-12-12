@@ -217,3 +217,73 @@ fn failed_string_macro_expansion_does_not_leave_partial_body_on_stack() {
     assert_eq!(gullet.expand_next_token().unwrap().text(), "t");
     assert_eq!(gullet.expand_next_token().unwrap().text(), "y");
 }
+
+#[test]
+fn parse_error_identifies_text_macro_definition_and_expansion_chain() {
+    let ctx = KatexContext::default();
+    let settings = Settings::default();
+    settings.macros.borrow_mut().insert(
+        r"\outer".to_owned(),
+        MacroDefinition::String(r"x+\inner{#1}".to_owned()),
+    );
+    settings.macros.borrow_mut().insert(
+        r"\inner".to_owned(),
+        MacroDefinition::String("\\G\u{e4}mma{#1}".to_owned()),
+    );
+
+    let error = render_to_string(&ctx, r"z+\outer{x}", &settings).unwrap_err();
+    assert!(
+        matches!(error.kind.as_ref(), ParseErrorKind::UndefinedControlSequence { name } if name == r"\G")
+    );
+    assert_eq!(error.position(), Some(0));
+    assert_eq!(error.length(), Some(2));
+    let chain = error.macro_expansions();
+    assert_eq!(chain.len(), 2);
+    assert_eq!(chain[0].name, r"\outer");
+    assert_eq!(chain[0].invocation.as_ref().unwrap().start(), 2);
+    assert_eq!(chain[1].name, r"\inner");
+    assert_eq!(chain[1].invocation.as_ref().unwrap().start(), 2);
+    assert_eq!(
+        chain[1].invocation.as_ref().unwrap().input.as_ref(),
+        r"x+\inner{#1}"
+    );
+}
+
+#[test]
+fn parse_error_in_user_argument_does_not_claim_macro_body_origin() {
+    let ctx = KatexContext::default();
+    let settings = Settings::default();
+    settings.macros.borrow_mut().insert(
+        r"\pass".to_owned(),
+        MacroDefinition::String("#1".to_owned()),
+    );
+    let error = render_to_string(&ctx, "\\pass{\\G\u{e4}mma}", &settings).unwrap_err();
+    assert_eq!(error.position(), Some(6));
+    assert!(matches!(error.macro_expansions(), []));
+}
+
+#[test]
+fn lexer_error_in_nested_macro_has_expansion_chain() {
+    let ctx = KatexContext::default();
+    let settings = Settings::default();
+    settings.macros.borrow_mut().insert(
+        r"\outer".to_owned(),
+        MacroDefinition::String(r"\bad".to_owned()),
+    );
+    settings.macros.borrow_mut().insert(
+        r"\bad".to_owned(),
+        MacroDefinition::String("x\\".to_owned()),
+    );
+    let error = render_to_string(&ctx, r"\outer", &settings).unwrap_err();
+    assert!(matches!(
+        error.kind.as_ref(),
+        ParseErrorKind::UnexpectedCharacter { .. }
+    ));
+    assert_eq!(error.position(), Some(1));
+    let chain: Vec<_> = error
+        .macro_expansions()
+        .iter()
+        .map(|frame| frame.name.as_str())
+        .collect();
+    assert_eq!(chain, [r"\outer", r"\bad"]);
+}

@@ -13,6 +13,7 @@ use crate::symbols::Mode;
 use crate::types::SourceLocation;
 use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt;
 #[cfg(feature = "backtrace")]
 use std::backtrace::Backtrace;
@@ -20,6 +21,16 @@ use thiserror::Error;
 
 #[cfg(feature = "wasm")]
 use wasm_bindgen::prelude::wasm_bindgen;
+
+/// An invocation of a text macro in the expansion path to a parse error.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MacroExpansionFrame {
+    /// The macro name, including its leading backslash for control sequences.
+    pub name: String,
+    /// The location of the invocation in the expression or enclosing macro.
+    /// Synthetic invocations may not have a source location.
+    pub invocation: Option<SourceLocation>,
+}
 
 /// Main error type thrown by KaTeX functions when something has gone wrong.
 /// This is used to distinguish internal errors from errors in the expression
@@ -34,6 +45,7 @@ pub struct ParseError {
     pub kind: Box<ParseErrorKind>,
     /// Additional context to render alongside the error.
     context: ParseErrorContext,
+    macro_expansions: Vec<MacroExpansionFrame>,
     /// Backtrace of the error stack
     #[cfg(feature = "backtrace")]
     #[cfg_attr(feature = "wasm", wasm_bindgen(skip))]
@@ -62,9 +74,32 @@ impl ParseError {
         Self {
             kind: Box::new(kind),
             context,
+            macro_expansions: Vec::new(),
             #[cfg(feature = "backtrace")]
             backtrace: Box::new(Backtrace::force_capture()),
         }
+    }
+
+    /// Text macro invocations leading to this error, from outermost to
+    /// innermost.
+    ///
+    /// When this is nonempty, [`Self::position`] and [`Self::length`] refer to
+    /// the offending span in the last macro's body. Errors in supplied macro
+    /// arguments retain the context of the argument's own source.
+    #[must_use]
+    pub fn macro_expansions(&self) -> &[MacroExpansionFrame] {
+        &self.macro_expansions
+    }
+
+    pub(crate) const fn source_location(&self) -> Option<&SourceLocation> {
+        match &self.context {
+            ParseErrorContext::None => None,
+            ParseErrorContext::Location(loc) => Some(loc),
+        }
+    }
+
+    pub(crate) fn set_macro_expansions(&mut self, frames: Vec<MacroExpansionFrame>) {
+        self.macro_expansions = frames;
     }
 
     /// Get the start position of the error if available

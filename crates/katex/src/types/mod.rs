@@ -19,7 +19,7 @@ use strum::EnumString;
 
 /// Parse error type - imported from parse_error module
 mod parse_error;
-pub use parse_error::{ErrorLocationProvider, ParseError, ParseErrorKind};
+pub use parse_error::{ErrorLocationProvider, MacroExpansionFrame, ParseError, ParseErrorKind};
 use strum::FromRepr;
 
 mod tokens;

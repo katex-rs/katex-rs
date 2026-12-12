@@ -378,13 +378,13 @@ impl<'a> Parser<'a> {
             Ok(b) => b,
             Err(e) => {
                 self.gullet.end_groups();
-                return Err(e);
+                return Err(self.gullet.with_macro_context(e));
             }
         };
 
         if let Err(e) = self.expect("EOF", true) {
             self.gullet.end_groups();
-            return Err(e);
+            return Err(self.gullet.with_macro_context(e));
         }
 
         if !self.settings.global_group
@@ -1542,8 +1542,11 @@ impl<'a> Parser<'a> {
         // Run the new job, terminating it with an excess '}'
         self.gullet.push_token(Token::new("}", None));
         self.gullet.push_tokens(tokens);
-        let parse = self.parse_expression(false, None)?;
-        self.expect("}", true)?;
+        let parse = self
+            .parse_expression(false, None)
+            .map_err(|error| self.gullet.with_macro_context(error))?;
+        self.expect("}", true)
+            .map_err(|error| self.gullet.with_macro_context(error))?;
 
         // Restore the next token from the current job.
         self.next_token = old_token;

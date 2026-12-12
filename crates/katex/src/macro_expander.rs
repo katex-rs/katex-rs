@@ -7,7 +7,9 @@ use crate::context::KatexContext;
 use crate::lexer::Lexer;
 use crate::macros::builtins::BUILTIN_MACROS;
 use crate::namespace::{KeyMap, Namespace};
-use crate::types::{Mode, ParseError, ParseErrorKind, Settings, SourceLocation, Token};
+use crate::types::{
+    MacroExpansionFrame, Mode, ParseError, ParseErrorKind, Settings, SourceLocation, Token,
+};
 use alloc::sync::Arc;
 
 use crate::macros::{
@@ -20,6 +22,12 @@ pub type MacroMap = KeyMap<String, MacroDefinition>;
 enum MacroBody {
     Text(Arc<str>),
     Tokens(MacroExpansion),
+}
+
+struct TextMacroOrigin {
+    // Keep source allocation identities unique until the parse finishes.
+    _source: Arc<str>,
+    frame: MacroExpansionFrame,
 }
 
 fn unexpected_end(token: &Token, expected: &str) -> ParseError {
@@ -47,6 +55,7 @@ pub struct MacroExpander<'a> {
     lexer: Lexer<'a>,
     macros: Namespace<'a, MacroDefinition>,
     stack: Vec<Token>, // tokens in REVERSE order
+    text_macro_origins: KeyMap<usize, TextMacroOrigin>,
     mode: Mode,
     /// No global object in Rust; pass context reference around
     ctx: &'a KatexContext,
@@ -68,6 +77,7 @@ impl<'a> MacroExpander<'a> {
             macros,
             mode,
             stack: Vec::new(),
+            text_macro_origins: KeyMap::default(),
 
             ctx,
         }
@@ -326,9 +336,20 @@ impl<'a> MacroExpander<'a> {
 
         let expansion = match expansion {
             Some(MacroBody::Text(source)) => {
+                self.text_macro_origins.insert(
+                    source.as_ptr() as usize,
+                    TextMacroOrigin {
+                        _source: Arc::clone(&source),
+                        frame: MacroExpansionFrame {
+                            name: name.to_owned(),
+                            invocation: top_token.loc.clone(),
+                        },
+                    },
+                );
                 return self
                     .push_text_expansion(source)
-                    .map(|count| Some(count as isize));
+                    .map(|count| Some(count as isize))
+                    .map_err(|error| self.with_macro_context(error));
             }
             Some(MacroBody::Tokens(exp))
                 if !(expandable_only && exp.unexpandable == Some(true)) =>
@@ -485,6 +506,22 @@ impl<'a> MacroExpander<'a> {
             MacroExpansionResult::Expansion(e) => MacroBody::Tokens(e),
             MacroExpansionResult::Empty => MacroBody::Tokens(MacroExpansion::default()),
         })
+    }
+
+    pub(crate) fn with_macro_context(&self, mut error: ParseError) -> ParseError {
+        if error.macro_expansions().is_empty() {
+            let mut frames = Vec::new();
+            let mut location = error.source_location();
+            while let Some(origin) =
+                location.and_then(|loc| self.text_macro_origins.get(&(loc.input.as_ptr() as usize)))
+            {
+                frames.push(origin.frame.clone());
+                location = origin.frame.invocation.as_ref();
+            }
+            frames.reverse();
+            error.set_macro_expansions(frames);
+        }
+        error
     }
 
     fn push_text_expansion(&mut self, expansion: Arc<str>) -> Result<usize, ParseError> {
