@@ -180,3 +180,40 @@ fn string_macros_substitute_placeholders_after_lexing_their_bodies() {
         assert_eq!(g.expand_next_token().unwrap().text, expected);
     }
 }
+
+#[test]
+fn string_macro_body_lex_errors_are_reported() {
+    let ctx = KatexContext::default();
+    let settings = Settings::default();
+    for (name, body, expression) in [
+        (r"\bad", "x\\", r"\bad"),
+        (r"\witharg", "#1\\", r"\witharg{x}"),
+    ] {
+        settings
+            .macros
+            .borrow_mut()
+            .insert(name.to_owned(), MacroDefinition::String(body.to_owned()));
+        let error = render_to_string(&ctx, expression, &settings).unwrap_err();
+        assert!(
+            matches!(error.kind.as_ref(), ParseErrorKind::UnexpectedCharacter { character } if character == "\\")
+        );
+        assert_eq!(error.position(), Some(body.len() - 1));
+        assert_eq!(error.length(), Some(1));
+    }
+}
+
+#[test]
+fn failed_string_macro_expansion_does_not_leave_partial_body_on_stack() {
+    let ctx = KatexContext::default();
+    let settings = Settings::default();
+    settings.macros.borrow_mut().insert(
+        r"\bad".to_owned(),
+        MacroDefinition::String("x\\".to_owned()),
+    );
+    let mut gullet = MacroExpander::new("y", &settings, Mode::Math, &ctx);
+    gullet.push_token(Token::new("t", None));
+    gullet.push_token(Token::new(r"\bad", None));
+    assert!(gullet.expand_next_token().is_err());
+    assert_eq!(gullet.expand_next_token().unwrap().text(), "t");
+    assert_eq!(gullet.expand_next_token().unwrap().text(), "y");
+}
