@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1](https://github.com/katex-rs/katex-rs/compare/katex-rs-v0.4.0...katex-rs-v0.4.1) - 2026-12-12
+
+### Other
+
+- Expose nested text macro expansion locations on parse errors
+- Propagate string macro lexing errors and roll back partial tokens
+- Recommend cargo add instead of pinning the README to 0.2
+
 ## [0.4.0](https://github.com/katex-rs/katex-rs/compare/katex-rs-v0.3.0...katex-rs-v0.4.0) - 2026-12-01
 
 ### Other
