@@ -2931,9 +2931,9 @@ dependencies = [
 
 [[package]]
 name = "thirtyfour"
-version = "0.38.3"
+version = "0.38.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bd5b97143d859c32e767eb1f57ad64d2319358a2005d39c7d5f13a5e7568349a"
+checksum = "119e0c995cb3e1e3b433798416e019c87737f3b3b9e77706a6e655d07812cc29"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -2945,6 +2945,7 @@ dependencies = [
  "http",
  "indexmap",
  "pastey 0.2.3",
+ "percent-encoding",
  "reqwest",
  "serde",
  "serde_json",
